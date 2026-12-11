@@ -43,18 +43,39 @@ export class PersistentChannelAnalyzer{
   missCount:0,reacquireHits:1,lastSeenSample:this.totalInputSamples,frequencyCorrectionHz:ch.corrector.offsetHz,carrierPhase:ch.corrector.phase,
   confidenceHistory:new Float64Array(this.historyLength),historyHead:0,historyCount:0,synchronization:{carrierLocked:false,timingLocked:false,state:"unlocked"}};
   this.tracks.set(track.id,track);ch.trackId=track.id;ch.lastTrackId=track.id;return track;}
- _findTrack(ch,center,snrDb){
-  let track=ch.trackId?this.tracks.get(ch.trackId):null;
-  if(!track&&ch.lastTrackId)track=this.tracks.get(ch.lastTrackId)??null;
-  const tolerance=Math.max(8,this.sampleRate/this.numChannels*.12);
-  if(!track||track.state==="lost"){
-   let best=Infinity,adjacent=null;
-   for(const candidate of this.tracks.values()){
-    const d=Math.abs(candidate.absoluteCenterOffsetHz-center),bins=Math.min((candidate.channelIndex-ch.channelIndex+this.numChannels)%this.numChannels,(ch.channelIndex-candidate.channelIndex+this.numChannels)%this.numChannels);
-    if(bins<=1&&d<=tolerance&&candidate.missCount<=this.lossAfter+2&&d<best){best=d;adjacent=candidate;}
-   }
-   if(adjacent)track=adjacent;
+ _absoluteCenter(ch,emission){
+  const local=wrapFrequency((emission.centerOffsetHz??0)+ch.corrector.offsetHz,this.channelSampleRate);
+  const base=binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+local;
+  let best=base,bestDistance=Infinity;
+  for(const candidate of this.tracks.values()){
+   const bins=Math.min((candidate.channelIndex-ch.channelIndex+this.numChannels)%this.numChannels,(ch.channelIndex-candidate.channelIndex+this.numChannels)%this.numChannels);
+   if(bins>1||candidate.state==="merged")continue;
+   const unwrapped=base+Math.round((candidate.absoluteCenterOffsetHz-base)/this.channelSampleRate)*this.channelSampleRate;
+   const distance=Math.abs(candidate.absoluteCenterOffsetHz-unwrapped);
+   if(distance<bestDistance){bestDistance=distance;best=unwrapped;}
   }
+  return best;
+ }
+ _findTrack(ch,center,snrDb){
+  const tolerance=Math.max(8,this.sampleRate/this.numChannels*.12);
+  let own=ch.trackId?this.tracks.get(ch.trackId):null;
+  if(!own&&ch.lastTrackId)own=this.tracks.get(ch.lastTrackId)??null;
+  let adjacent=null,bestDistance=Infinity;
+  for(const candidate of this.tracks.values()){
+   if(candidate.channelIndex===ch.channelIndex||candidate.state==="merged"||candidate.missCount>this.lossAfter+2)continue;
+   const bins=Math.min((candidate.channelIndex-ch.channelIndex+this.numChannels)%this.numChannels,(ch.channelIndex-candidate.channelIndex+this.numChannels)%this.numChannels);
+   if(bins>1)continue;
+   const distance=Math.abs(candidate.absoluteCenterOffsetHz-center);
+   if(distance<=tolerance&&distance<bestDistance){bestDistance=distance;adjacent=candidate;}
+  }
+  let track=own;
+  const ownDistance=own?Math.abs(own.absoluteCenterOffsetHz-center):Infinity;
+  const preferAdjacent=adjacent&&(!own||own.state==="lost"||ownDistance>tolerance||(adjacent.id<own.id&&bestDistance<=tolerance));
+  if(preferAdjacent){
+   if(own&&own.id!==adjacent.id){own.state="merged";own.missCount=this.lossAfter;ch.lastTrackId=own.id;ch.trackId=null;}
+   track=adjacent;
+  }
+  if(track&&track.state==="lost"&&track.channelIndex===ch.channelIndex)track=null;
   if(track&&track.channelIndex!==ch.channelIndex){
    const old=this.channels.get(track.channelIndex);
    if(old){
@@ -68,7 +89,7 @@ export class PersistentChannelAnalyzer{
    }else return null;
   }
   if(track)return track;
-  if(this.tracks.size>=this.maxTracks){const expired=[...this.tracks.values()].filter(x=>x.state==="lost").sort((a,b)=>a.lastSeenSample-b.lastSeenSample)[0];if(expired)this.tracks.delete(expired.id);else return null;}
+  if(this.tracks.size>=this.maxTracks){const expired=[...this.tracks.values()].filter(x=>x.state==="lost"||x.state==="merged").sort((a,b)=>a.lastSeenSample-b.lastSeenSample)[0];if(expired)this.tracks.delete(expired.id);else return null;}
   return this._newTrack(ch,center,0,snrDb);
  }
  _analyze(ch){
@@ -79,7 +100,7 @@ export class PersistentChannelAnalyzer{
   const detected=Boolean(emission),confidence=detected?clamp(Math.max(emission.confidence??0,analysis.modulation.confidence??0),0,1):0,snrDb=emission?.snrDb??-Infinity;
   ch.lastAnalysis=analysis;this.analysisCount++;this._pushHistory(ch,confidence);
   if(detected){
-   ch.missCount=0;ch.hitCount++;const center=binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0)+ch.corrector.offsetHz;
+   ch.missCount=0;ch.hitCount++;const center=this._absoluteCenter(ch,emission);
    if(analysis.carrier.coherence>=.55)ch.frequencyEstimateHz=analysis.carrier.offsetHz;
    ch.corrector.setOffset(wrapFrequency(ch.corrector.offsetHz+ch.frequencyEstimateHz*this.frequencyUpdate,this.channelSampleRate));
    const track=this._findTrack(ch,center,snrDb);
@@ -110,7 +131,7 @@ export class PersistentChannelAnalyzer{
    else if(ch.state!=="handoff")ch.state="searching";
   }
   return {channelIndex:ch.channelIndex,trackId:ch.trackId??ch.lastTrackId,state:ch.state,sampleCount:raw.i.length,confidence,snrDb,
-   absoluteCenterOffsetHz:emission?binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0)+ch.corrector.offsetHz:null,
+   absoluteCenterOffsetHz:emission?this._absoluteCenter(ch,emission):null,
    modulation:analysis.modulation,decoder:analysis.decoder,synchronization:{...ch.synchronization},analysis};
  }
  configureTiming(channelIndex,symbolRateHz,{rolloff=this.rolloff,proportionalGain=.01,integralGain=.0001}={}){

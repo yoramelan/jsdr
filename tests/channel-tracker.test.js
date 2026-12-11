@@ -90,7 +90,7 @@ test("adjacent-bin handoff preserves stable identity, NCO phase and correction",
  const fs=8192,s=tone(8192,fs,1024+100,.8,.001,21),bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});
  const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:256,analysisHop:128,fftSize:128,classificationThreshold:.4});
  feed(bank,monitor,s.i,s.q,[8192]);const track=monitor.trackSnapshot().find(t=>t.channelIndex===1);assert.ok(track);
- const source=monitor.channels.get(1),target=monitor.channels.get(2);monitor.configureTiming(1,180);const timingLoop=source.timingLoop;source.corrector.phase=1.234;source.corrector.setOffset(37);
+ const source=monitor.channels.get(1),target=monitor.channels.get(2);if(target.trackId){monitor.tracks.get(target.trackId).state="lost";target.trackId=null;}monitor.configureTiming(1,180);const timingLoop=source.timingLoop;source.corrector.phase=1.234;source.corrector.setOffset(37);
  const result=monitor.handoffTrack(track.id,2,{absoluteCenterOffsetHz:1100});
  assert.equal(result.trackId,track.id);assert.equal(result.fromChannel,1);assert.equal(result.toChannel,2);
  assert.equal(target.corrector.phase,1.234);assert.equal(target.corrector.offsetHz,37);assert.equal(target.timingLoop,timingLoop);

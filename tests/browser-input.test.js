@@ -174,3 +174,27 @@ test("stop cancels pending microphone permission and stops late-granted tracks",
   assert.equal(stopped, 1);
   assert.equal(bridge.running, false);
 });
+
+test("AudioWorklet bridge reset clears DSP state and ignores stale capture epochs", async () => {
+  const tracks = [{ stop() {}, addEventListener() {} }];
+  class FakeNode { constructor() { this.port = { onmessage: null, sent: [], postMessage(message) { this.sent.push(message); } }; } connect() {} disconnect() {} addEventListener() {} }
+  const context = { state: "running", sampleRate: 48000, destination: {}, audioWorklet: { async addModule() {} },
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }, async close() { this.state = "closed"; } };
+  const bridge = new BrowserAudioInputBridge({
+    mediaDevices: { async getUserMedia() { return { getTracks: () => tracks, getAudioTracks: () => tracks }; } },
+    AudioContextClass: class { constructor() { return context; } }, AudioWorkletNodeClass: FakeNode, WorkerClass: null,
+    fftSize: 128, hopSize: 128, setIntervalFn: () => 1, clearIntervalFn: () => {}
+  });
+  await bridge.start();
+  const before = bridge.snapshot().acceptedSamples;
+  bridge.reset();
+  assert.equal(bridge.snapshot().acceptedSamples, 0);
+  assert.equal(bridge.pipeline.running, true);
+  assert.equal(bridge.captureNode.port.sent.at(-1).type, "reset");
+  assert.equal(bridge.captureNode.port.sent.at(-1).epoch, 1);
+  const stale = Float32Array.from({ length: 128 }, () => 0.1);
+  bridge.captureNode.port.onmessage({ data: { type: "samples", epoch: 0, buffer: stale.buffer, bufferedSamples: 0, droppedSamples: 0 } });
+  assert.equal(bridge.snapshot().acceptedSamples, 0);
+  assert.equal(before, 0);
+  await bridge.stop();
+});

@@ -225,6 +225,12 @@ export class PersistentChannelAnalyzer{
   this.handoffEvents.push(event);if(this.handoffEvents.length>this.maxHandoffEvents)this.handoffEvents.shift();
   return {...event,state:track.state};
  }
+ pushProtocolBits(channelIndex,bits){
+  if(!this.channels.has(channelIndex))throw new RangeError("Unknown channel index");
+  if(!this.frameCollector)throw new Error("No frame collector is configured");
+  const frameReports=this.frameCollector.pushBits(channelIndex,bits);
+  return {channelIndex,frameReports,frameIntegrity:this.frameCollector.snapshot()};
+ }
  push(channelFrames,{inputSamples=0}={}){
   if(!Array.isArray(channelFrames))throw new TypeError("channelFrames must be an array");if(!Number.isSafeInteger(inputSamples)||inputSamples<0)throw new RangeError("inputSamples must be non-negative");
   this.totalInputSamples+=inputSamples;const updates=[],frameReports=[],separatedStreams=[];

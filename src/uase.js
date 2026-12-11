@@ -26,7 +26,7 @@ export function estimateSpectrum(input,{fftSize=1024,hopSize=Math.floor(fftSize/
   if(!frames)throw new RangeError("Not enough samples for one spectrum frame");
   const half=fftSize/2,frequency=new Float64Array(fftSize),power=new Float64Array(fftSize);
   for(let k=0;k<fftSize;k++){const source=(k+half)%fftSize;frequency[k]=(k-half)*s.sampleRate/fftSize;power[k]=bins[source]/frames;}
-  return Object.freeze({frequency,power,binWidthHz:s.sampleRate/fftSize,fftSize,frames,sampleRate:s.sampleRate});
+  return Object.freeze({frequency,power,binWidthHz:s.sampleRate/fftSize,fftSize,frames,sampleRate:s.sampleRate,centerFrequencyHz:s.centerFrequencyHz});
 }
 
 /** Detect spectral emissions against a robust median noise-floor estimate. */

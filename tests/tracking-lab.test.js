@@ -51,3 +51,13 @@ test("two simultaneous emissions in adjacent PFB channels keep independent chann
  assert.ok(active.some(t=>t.channelIndex===2),"upper adjacent emission should be tracked independently in channel 2; tracks="+JSON.stringify(active.map(x=>({id:x.id,ch:x.channelIndex,center:x.absoluteCenterOffsetHz,state:x.state}))));
  assert.notEqual(active.find(t=>t.channelIndex===1)?.id,active.find(t=>t.channelIndex===2)?.id);
 });
+test("combined sweep, fading, dropout, interferer and timing holdover remain observable in lab scenario",()=>{
+ const fs=8192,bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:64});
+ const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:64,fftSize:128,historyLength:16,lossAfter:3,reacquireAfter:2,handoffAfter:2,handoffMarginDb:1.5,classificationThreshold:.4,timingRecovery:false});
+ monitor.configureTiming(1,128);
+ const result=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,sampleCount:32768,blockSizes:[1,19,257,1021,73,509],signal:{startFrequencyHz:1280,sweepHzPerSecond:180,amplitude:.85,noiseRms:.001,seed:77,fadeStartSample:9000,fadeEndSample:12000,minimumFade:.35,dropoutIntervals:[[22000,24500]],interferer:{frequencyHz:3072,amplitude:.16,phase:.4}}});
+ const event=result.handoffs.find(x=>x.reason==="automatic"&&x.fromChannel===1&&x.toChannel===2);
+ assert.ok(event,"combined impairment lab must observe the automatic adjacent-bin handoff");
+ assert.ok(event.timingRetained&&Math.abs(event.phaseContinuityErrorRad)<1e-12);
+ assert.equal(result.sampleCount,32768);
+});

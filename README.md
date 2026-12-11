@@ -7,6 +7,9 @@ A browser-first, modular software-defined radio analysis workbench. This reposit
 - Radix-2 complex FFT with coherent-gain-corrected dBFS peak levels, power spectral density in dBFS/Hz, window equivalent-noise bandwidth, and correctly scaled frequency-bin mapping.
 - Rectangular and symmetric Hann windows with reported coherent gain and ENBW.
 - Bounded-memory overlapping IQ frame iteration via `processIqChunks`; incomplete final frames are intentionally dropped.
+- Stateful `StreamingIqProcessor` accepts arbitrary I/Q blocks, carries overlap across calls, and emits calibrated spectra with absolute sample offsets.
+- Fixed-capacity ring buffering plus per-call frame quotas provides explicit backpressure: `push()` reports `acceptedSamples` and `backpressure`; the caller must retry every unaccepted suffix. Empty-block pushes can drain pending complete frames. `reset()` clears buffered overlap and restarts counters.
+- Streaming frame memory is bounded by `maxBufferedSamples` plus one emitted FFT frame; no input is silently dropped. Final incomplete data remains buffered until more samples arrive or the processor is reset.
 - IQ import for strict two-column CSV/text pairs, interleaved Float32 LE, Int16 LE, and unsigned 8-bit offset-binary IQ.
 - Import safeguards: positive sample-rate validation, complete-pair checks, finite-value checks, an 8-million-pair default ceiling, and a 64 MiB file-size ceiling.
 - DSP rejects non-finite vectors, mismatched I/Q lengths, unsupported windows, and invalid FFT lengths.

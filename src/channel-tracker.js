@@ -130,9 +130,13 @@ export class PersistentChannelAnalyzer{
   this.totalInputSamples+=inputSamples;const updates=[];
   for(const frame of channelFrames){const ch=this.channels.get(frame.channelIndex);if(!ch)continue;
    if(frame.sampleRate!==undefined&&Math.abs(frame.sampleRate-this.channelSampleRate)>1e-8)throw new RangeError("Channel sample rate mismatch");
-   checkIq(frame.i,frame.q);const corrected=ch.corrector.process(frame.i,frame.q);this.totalChannelSamples+=corrected.i.length;
-   if(ch.timingLoop&&ch.matchedFilter){const filtered=ch.matchedFilter.process(corrected.i,corrected.q);let timingPos=0;while(timingPos<filtered.i.length){const out=ch.timingLoop.push(filtered.i.subarray(timingPos),filtered.q.subarray(timingPos));timingPos+=out.acceptedSamples;ch.timingSymbols+=out.i.length;if(!out.acceptedSamples)throw new Error("Per-channel timing loop stalled");}}
-   let pos=0;while(pos<corrected.i.length){const take=Math.min(corrected.i.length-pos,this.analysisHop-ch.samplesSinceAnalysis);ch.window.push(corrected.i.subarray(pos,pos+take),corrected.q.subarray(pos,pos+take));pos+=take;ch.samplesSinceAnalysis+=take;
+   checkIq(frame.i,frame.q);let pos=0;
+   while(pos<frame.i.length){
+    const take=Math.min(frame.i.length-pos,this.analysisHop-ch.samplesSinceAnalysis),end=pos+take;
+    const corrected=ch.corrector.process(frame.i.subarray(pos,end),frame.q.subarray(pos,end));
+    ch.window.push(corrected.i,corrected.q);this.totalChannelSamples+=take;
+    if(ch.timingLoop&&ch.matchedFilter){const filtered=ch.matchedFilter.process(corrected.i,corrected.q);let timingPos=0;while(timingPos<filtered.i.length){const out=ch.timingLoop.push(filtered.i.subarray(timingPos),filtered.q.subarray(timingPos));timingPos+=out.acceptedSamples;ch.timingSymbols+=out.i.length;if(!out.acceptedSamples)throw new Error("Per-channel timing loop stalled");}}
+    pos=end;ch.samplesSinceAnalysis+=take;
     if(ch.samplesSinceAnalysis===this.analysisHop){ch.samplesSinceAnalysis=0;if(ch.window.count>=this.fftSize){const update=this._analyze(ch);if(update)updates.push(update);}}
    }
   }

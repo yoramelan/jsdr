@@ -43,3 +43,12 @@ test("demodulated-bit parser registration is isolated from raw IQ channel blocks
  const reports=collector.pushBits(2,Uint8Array.of(1,0,1));
  assert.equal(reports[0].state,"verified");assert.equal(collector.snapshot()[0].parserInputType,"demodulated-bits");
 });
+
+test("persistent analyzer accepts parser bits only through explicit protocol ingress",()=>{
+ const collector=new ChannelFrameCollector({maxChannels:8});
+ collector.registerParser(4,({bits})=>bits.length?[{bytes:payload,expectedCrc:crc16CcittFalse(payload),metadata:{protocol:"test"}}]:[],{id:"explicit-bit-parser",inputType:"demodulated-bits"});
+ const monitor=new PersistentChannelAnalyzer(8192,{numChannels:8,windowSize:256,analysisHop:64,fftSize:64,timingRecovery:false,frameCollector:collector});
+ assert.deepEqual(monitor.push([{channelIndex:4,sampleRate:1024,i:new Float64Array(64),q:new Float64Array(64)}]).frameReports,[]);
+ const result=monitor.pushProtocolBits(4,Uint8Array.of(1,0,1,1));
+ assert.equal(result.frameReports[0].state,"verified");assert.equal(result.frameIntegrity[0].verified,1);
+});

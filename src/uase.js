@@ -148,7 +148,7 @@ export function analyzeSignal(input,{registry=null,fftSize=1024,hopSize=Math.flo
   const modulation=detection.signals.length?rawModulation:{...rawModulation,modulation:"unknown",confidence:0,reason:"No emission passed signal-detection thresholds; modulation is not asserted"};
   const singleEmission=detection.signals.length===1;
   const selected=singleEmission&&modulation.modulation!=="unknown"&&modulation.confidence>=classificationThreshold?registry?.discover({modulation:modulation.modulation})??[]:[];
-  const decoder=selected.length?{state:"candidate",id:selected[0].id,version:selected[0].version,modulation:modulation.modulation,confidence:modulation.confidence}: {state:"unsupported",reason":""};
+  const decoder=selected.length?{state:"candidate",id:selected[0].id,version:selected[0].version,modulation:modulation.modulation,confidence:modulation.confidence}: {state:"unsupported",reason:""};
   const reason=!detection.signals.length?"No emission met the detection threshold":detection.signals.length>1?"Multiple emissions overlap in the capture; isolate one channel before decoding":modulation.confidence<classificationThreshold?"Modulation confidence is below the decoder-selection threshold":`No installed decoder supports ${modulation.modulation}`;
   if(!selected.length)decoder.reason=reason;
   const sync=assessSynchronization(s);

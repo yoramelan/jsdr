@@ -112,3 +112,21 @@ test("weak in-band signal remains present under deterministic noise and overlapp
  assert.ok(channelEnergy(out.get(1))>0.0005);
  assert.ok(channelEnergy(out.get(6))>0.05);
 });
+
+test("Gardner loop reports bounded-buffer overflow and accepts the retried suffix",()=>{
+ const loop=new GardnerTimingRecovery(8,{maxBufferedSamples:64});
+ const i=new Float64Array(256).fill(.5),q=new Float64Array(256);
+ let offset=0,produced=0,observedBackpressure=false;
+ while(offset<i.length){
+  const r=loop.push(i.subarray(offset),q.subarray(offset));
+  offset+=r.acceptedSamples;produced+=r.i.length;observedBackpressure ||= r.backpressure;
+  if(!r.acceptedSamples)throw new Error("Gardner loop stalled");
+ }
+ assert.equal(offset,i.length);assert.equal(loop.totalAcceptedSamples,i.length);
+ assert.ok(observedBackpressure);assert.ok(produced>0);assert.ok(loop.count<64);
+});
+test("two emissions in one PFB bin remain one shared channel candidate, not falsely split",()=>{
+ const detection={signals:[{centerOffsetHz:1100,snrDb:18},{centerOffsetHz:1190,snrDb:12}]};
+ const selected=selectChannelCandidates(detection,{sampleRate:8192,numChannels:8});
+ assert.equal(selected.length,1);assert.equal(selected[0].channelIndex,1);assert.equal(selected[0].snrDb,18);
+});

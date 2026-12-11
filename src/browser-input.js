@@ -106,7 +106,7 @@ export class BrowserAudioInputBridge {
     this.pipeline = null;
     this.onFrames = null;
     this.onError = null;
-    this._starting = false;
+    this._starting = false;\n    this._generation = 0;
   }
 
   get running() { return Boolean(this.pipeline?.running && this.stream); }

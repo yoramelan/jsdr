@@ -48,7 +48,7 @@ test("AX.25 parser rejects non-UI and malformed non-octet frames",()=>{
 });
 test("AX.25 parser bounds incomplete frames and recovers at next HDLC flag",()=>{
  const parser=new Ax25UiFrameParser({maxFrameBytes:18});
- const long=Uint8Array.from([0,1,0,1,0,1,0,1].flatMap(()=>Array(80).fill(1)).concat([0,1,1,1,1,1,1,0]));
+ const flag=[0,1,1,1,1,1,1,0],long=Uint8Array.from([...flag,...Array.from({length:400},(_,n)=>n%2),...flag]);
  parser.push(long);
  assert.ok(parser.snapshot().droppedFrames>0);assert.ok(parser.snapshot().bufferedBits<=parser.snapshot().maxFrameBits);
 });

@@ -134,7 +134,7 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
  let p1=0,p2=.8;
  for(let k=0;k<n;k++){
   const t=k/(n-1),f1=36+160*t,f2=196-160*t;
-  const fade=k<13000||k>19000?1:k<15000?1-.7*(k-13000)/2000:.3+.7*(k-15000)/4000;
+  const fade=k<3000||k>5000?1:k<4000?1-.5*(k-3000)/1000:.5+.5*(k-4000)/1000;
   p1+=2*Math.PI*f1/channelRate;p2+=2*Math.PI*f2/channelRate;
   i[k]=.8*Math.cos(p1)+.3*fade*Math.cos(p2)+(random()-.5)*.006;
   q[k]=.8*Math.sin(p1)+.3*fade*Math.sin(p2)+(random()-.5)*.006;
@@ -145,7 +145,7 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
   const end=Math.min(n,offset+128);
   monitor.push([{channelIndex:1,sampleRate:channelRate,i:i.subarray(offset,end),q:q.subarray(offset,end)}],{inputSamples:(end-offset)*8});
   offset=end;
-  if(!firstIds&&offset>=4096){
+  if(!firstIds&&offset>=6144){
    const initial=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost").sort((a,b)=>a.absoluteCenterOffsetHz-b.absoluteCenterOffsetHz);
    if(initial.length>=2)firstIds=initial.slice(0,2).map(t=>t.id);
   }

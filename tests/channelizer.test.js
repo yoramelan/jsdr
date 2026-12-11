@@ -130,3 +130,10 @@ test("two emissions in one PFB bin remain one shared channel candidate, not fals
  const selected=selectChannelCandidates(detection,{sampleRate:8192,numChannels:8});
  assert.equal(selected.length,1);assert.equal(selected[0].channelIndex,1);assert.equal(selected[0].snrDb,18);
 });
+
+test("Kaiser prototype has bounded stop-band response and normalized edge design",()=>{
+ const taps=designChannelizerPrototype(8,{tapsPerPhase:20,cutoffFraction:.49,window:"kaiser",kaiserBeta:8.6});
+ assert.equal(taps.length,160);assert.ok(Math.abs(taps.reduce((s,x)=>s+x,0)-1)<1e-10);
+ const frequency=.09,real=taps.reduce((s,x,n)=>s+x*Math.cos(2*Math.PI*frequency*n),0),imag=taps.reduce((s,x,n)=>s-x*Math.sin(2*Math.PI*frequency*n),0);
+ assert.ok(Math.hypot(real,imag)<.001,"Kaiser stop-band magnitude "+Math.hypot(real,imag));
+});

@@ -57,7 +57,14 @@ export function demodulate2FSK(input,{samplesPerSymbol,thresholdHz=0}={}) {
   const s=validate(input);
   if(!Number.isSafeInteger(samplesPerSymbol)||samplesPerSymbol<1)throw new RangeError("samplesPerSymbol must be a positive integer");
   const disc=demodulateFM(s).discriminatorHz, bits=[];
-  for(let start=0;start+samplesPerSymbol<=disc.length;start+=samplesPerSymbol){let total=0;for(let k=0;k<samplesPerSymbol;k++)total+=disc[start+k];bits.push(total/samplesPerSymbol>=thresholdHz?1:0);}
+  // The discriminator has N-1 phase differences for N samples. Permit the
+  // final symbol's N-1 available differences rather than silently dropping it.
+  for(let start=0;start<s.i.length;start+=samplesPerSymbol){
+    const end=Math.min(start+samplesPerSymbol,disc.length);
+    if(end<=start)break;
+    let total=0;for(let k=start;k<end;k++)total+=disc[k];
+    bits.push(total/(end-start)>=thresholdHz?1:0);
+  }
   if(!bits.length)return signalResult("insufficient-data",{reason:"No complete FSK symbols"});
   return signalResult("decoded",{modulation:"2FSK",bits:Uint8Array.from(bits),symbolRate:s.sampleRate/samplesPerSymbol,confidence:0.75,method:"frequency-discriminator-symbol-slicer"});
 }

@@ -110,7 +110,7 @@ export class PersistentChannelAnalyzer{
   const ch=this.channels.get(channelIndex);if(!ch)throw new RangeError("Unknown channel index");
   if(!Number.isFinite(symbolRateHz)||symbolRateHz<=0||symbolRateHz>=this.channelSampleRate/2)throw new RangeError("Symbol rate must be positive and below half the channel sample rate");
   const sps=this.channelSampleRate/symbolRateHz;if(sps<=2)throw new RangeError("Gardner timing recovery requires >2 samples per symbol");
-  if(!ch.timingLoop||Math.abs(ch.timingLoop.nominal-sps)>.01*sps){ch.matchedFilter=new ComplexMatchedFilter(designRootRaisedCosine(sps,{rolloff}));ch.timingLoop=new GardnerTimingRecovery(sps,{proportionalGain,integralGain});ch.timingSymbols=0;}
+  if(!ch.timingLoop||Math.abs(ch.timingLoop.nominal-sps)>.1*sps){ch.matchedFilter=new ComplexMatchedFilter(designRootRaisedCosine(sps,{rolloff}));ch.timingLoop=new GardnerTimingRecovery(sps,{proportionalGain,integralGain});ch.timingSymbols=0;}
   return {channelIndex,symbolRateHz,samplesPerSymbol:sps,enabled:true};
  }
  handoffTrack(trackId,targetChannelIndex,{absoluteCenterOffsetHz=null}={}){
@@ -130,9 +130,11 @@ export class PersistentChannelAnalyzer{
   this.totalInputSamples+=inputSamples;const updates=[];
   for(const frame of channelFrames){const ch=this.channels.get(frame.channelIndex);if(!ch)continue;
    if(frame.sampleRate!==undefined&&Math.abs(frame.sampleRate-this.channelSampleRate)>1e-8)throw new RangeError("Channel sample rate mismatch");
-   checkIq(frame.i,frame.q);const corrected=ch.corrector.process(frame.i,frame.q);ch.window.push(corrected.i,corrected.q);ch.samplesSinceAnalysis+=corrected.i.length;this.totalChannelSamples+=corrected.i.length;
-   if(ch.timingLoop&&ch.matchedFilter){const filtered=ch.matchedFilter.process(corrected.i,corrected.q);let pos=0;while(pos<filtered.i.length){const out=ch.timingLoop.push(filtered.i.subarray(pos),filtered.q.subarray(pos));pos+=out.acceptedSamples;ch.timingSymbols+=out.i.length;if(!out.acceptedSamples)throw new Error("Per-channel timing loop stalled");}}
-   while(ch.samplesSinceAnalysis>=this.analysisHop&&ch.window.count>=this.fftSize){ch.samplesSinceAnalysis-=this.analysisHop;const update=this._analyze(ch);if(update)updates.push(update);}
+   checkIq(frame.i,frame.q);const corrected=ch.corrector.process(frame.i,frame.q);this.totalChannelSamples+=corrected.i.length;
+   if(ch.timingLoop&&ch.matchedFilter){const filtered=ch.matchedFilter.process(corrected.i,corrected.q);let timingPos=0;while(timingPos<filtered.i.length){const out=ch.timingLoop.push(filtered.i.subarray(timingPos),filtered.q.subarray(timingPos));timingPos+=out.acceptedSamples;ch.timingSymbols+=out.i.length;if(!out.acceptedSamples)throw new Error("Per-channel timing loop stalled");}}
+   let pos=0;while(pos<corrected.i.length){const take=Math.min(corrected.i.length-pos,this.analysisHop-ch.samplesSinceAnalysis);ch.window.push(corrected.i.subarray(pos,pos+take),corrected.q.subarray(pos,pos+take));pos+=take;ch.samplesSinceAnalysis+=take;
+    if(ch.samplesSinceAnalysis===this.analysisHop){ch.samplesSinceAnalysis=0;if(ch.window.count>=this.fftSize){const update=this._analyze(ch);if(update)updates.push(update);}}
+   }
   }
   return {updates,channels:this.snapshot(),tracks:this.trackSnapshot(),totalInputSamples:this.totalInputSamples,totalChannelSamples:this.totalChannelSamples,
    analysisCount:this.analysisCount,bufferedSamples:[...this.channels.values()].reduce((n,ch)=>n+ch.window.count,0),bufferCapacity:this.numChannels*this.windowSize,trackCount:this.tracks.size};

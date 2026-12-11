@@ -4,12 +4,16 @@ import { BrowserAudioInputBridge, IqFileBlockSource, StreamingInputPipeline } fr
 import { parseIqBinary, parseIqText, readIqFile } from "./iq.js";
 import { PluginManager } from "./plugins.js";
 import { createSyntheticAdapter, ReceiverManager } from "./receiver.js";
+import { createSignal } from "./signal-model.js";
+import { recognizeModulation } from "./modulation.js";
+import { createDefaultDecoderRegistry } from "./builtin-decoders.js";
 
 const $ = id => document.getElementById(id);
 const state = { iq: null, source: "NO SOURCE" };
 let importedIq = null;
 const plugins = new PluginManager();
 const receivers = new ReceiverManager();
+const decoderRegistry = createDefaultDecoderRegistry();
 receivers.register(createSyntheticAdapter());
 plugins.register({ id: "sample-stats", process: iq => ({ samples: iq.i.length, meanPower: iq.i.reduce((s, v, n) => s + v*v + iq.q[n]*iq.q[n], 0) / iq.i.length }) });
 
@@ -43,7 +47,29 @@ $("file").addEventListener("change",async event=>{
   try{const sampleRate=Number($("sampleRate").value);const iq=await readIqFile(file,{sampleRate,format:$("format").value});showIq(iq,"USER FILE");importedIq=iq;setStatus("FILE IMPORTED · LOCAL ANALYSIS");}
   catch(error){setStatus(`IMPORT ERROR · ${error.message}`);}
 });
-$("runTests").addEventListener("click",async()=>{
+
+$("inspectSignal").addEventListener("click", async () => {
+  if (!state.iq) { $("signalAssessment").textContent = "No IQ samples loaded."; return; }
+  try {
+    const signal = createSignal({ ...state.iq, source: state.source });
+    const assessment = recognizeModulation(signal);
+    const top = assessment.candidates.slice(0, 4).map(x => `${x.modulation} ${(x.confidence * 100).toFixed(0)}%`).join(" · ");
+    $("signalAssessment").textContent = `Hypothesis: ${assessment.modulation} · confidence ${(assessment.confidence * 100).toFixed(0)}% · ${assessment.reason}${top ? ` · Candidates: ${top}` : ""}`;
+    const capabilities = decoderRegistry.discover();
+    $("decoderCapabilities").textContent = `Installed decoders: ${capabilities.map(x => `${x.name} [${x.modulation}]`).join(" · ")}`;
+    const match = capabilities.find(x => x.modulation === assessment.modulation);
+    if (!match) {
+      $("decoderOutput").textContent = `UNSUPPORTED · No installed decoder matches ${assessment.modulation}. Signal samples and assessment remain available.`;
+      return;
+    }
+    const result = await decoderRegistry.decode(match.id, signal);
+    const length = result.audio?.length ?? result.bits?.length ?? 0;
+    $("decoderOutput").textContent = `${result.state.toUpperCase()} · ${match.name} · ${length.toLocaleString()} output values · confidence ${result.confidence ?? "n/a"} · ${result.method ?? result.reason ?? ""}`;
+  } catch (error) {
+    $("decoderOutput").textContent = `CORRUPT / INVALID INPUT · ${error.message}`;
+  }
+});
+\n$("runTests").addEventListener("click",async()=>{
   const results=[];
   const check=async(name,fn)=>{try{await fn();results.push({name,ok:true});}catch(error){results.push({name,ok:false,error:error.message});}};
   await check("FFT rejects non-power-of-two input",()=>{let threw=false;try{spectrum({i:new Float64Array(3),q:new Float64Array(3)},48000);}catch{threw=true;}if(!threw)throw Error("Expected validation error");});

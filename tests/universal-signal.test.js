@@ -16,7 +16,7 @@ test("universal signal schema validates vectors, sample rate, metadata and frequ
   const signal=createSignal({...iq(64,48000,n=>[Math.cos(n),Math.sin(n)]),centerFrequencyHz:144_800_000,metadata:{band:"VHF"}});
   assert.equal(signal.schema,"aurora.signal/1.0");assert.equal(signal.centerFrequencyHz,144_800_000);assert.equal(signal.metadata.band,"VHF");
   assert.ok(Object.isFrozen(signal)&&Object.isFrozen(signal.metadata));
-  assert.throws(()=>createSignal({i:[1],q:[],sampleRate:1}),/equal lengths/);
+  assert.throws(()=>createSignal({i:new Float64Array([1]),q:new Float64Array(0),sampleRate:1}),/equal lengths/);
   assert.throws(()=>createSignal({i:new Float64Array([NaN]),q:new Float64Array([0]),sampleRate:1}),/non-finite/);
   assert.throws(()=>createSignal({i:new Float64Array([1]),q:new Float64Array([0]),sampleRate:0}),/sampleRate/);
 });

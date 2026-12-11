@@ -79,7 +79,7 @@ export class PersistentChannelAnalyzer{
   const detected=Boolean(emission),confidence=detected?clamp(Math.max(emission.confidence??0,analysis.modulation.confidence??0),0,1):0,snrDb=emission?.snrDb??-Infinity;
   ch.lastAnalysis=analysis;this.analysisCount++;this._pushHistory(ch,confidence);
   if(detected){
-   ch.missCount=0;ch.hitCount++;const center=binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0);
+   ch.missCount=0;ch.hitCount++;const center=binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0)+ch.corrector.offsetHz;
    if(analysis.carrier.coherence>=.55)ch.frequencyEstimateHz=analysis.carrier.offsetHz;
    ch.corrector.setOffset(wrapFrequency(ch.corrector.offsetHz+ch.frequencyEstimateHz*this.frequencyUpdate,this.channelSampleRate));
    const track=this._findTrack(ch,center,snrDb);
@@ -110,7 +110,7 @@ export class PersistentChannelAnalyzer{
    else if(ch.state!=="handoff")ch.state="searching";
   }
   return {channelIndex:ch.channelIndex,trackId:ch.trackId??ch.lastTrackId,state:ch.state,sampleCount:raw.i.length,confidence,snrDb,
-   absoluteCenterOffsetHz:emission?binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0):null,
+   absoluteCenterOffsetHz:emission?binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0)+ch.corrector.offsetHz:null,
    modulation:analysis.modulation,decoder:analysis.decoder,synchronization:{...ch.synchronization},analysis};
  }
  configureTiming(channelIndex,symbolRateHz,{rolloff=this.rolloff,proportionalGain=.01,integralGain=.0001}={}){
@@ -126,7 +126,7 @@ export class PersistentChannelAnalyzer{
   if(target.trackId&&target.trackId!==trackId&&this.tracks.get(target.trackId)?.state!=="lost")throw new Error("Target channel already owns an active track");
   const source=this.channels.get(track.channelIndex),distance=Math.min((targetChannelIndex-track.channelIndex+this.numChannels)%this.numChannels,(track.channelIndex-targetChannelIndex+this.numChannels)%this.numChannels);
   if(distance!==1)throw new RangeError("Signal handoff is restricted to adjacent PFB bins");
-  if(source){target.corrector.phase=source.corrector.phase;target.corrector.setOffset(source.corrector.offsetHz);target.frequencyEstimateHz=source.frequencyEstimateHz;target.synchronization={...source.synchronization};target.matchedFilter=source.matchedFilter;target.timingLoop=source.timingLoop;target.timingSymbols=source.timingSymbols;source.matchedFilter=null;source.timingLoop=null;source.timingSymbols=0;source.lastTrackId=track.id;source.trackId=null;source.state="handoff";}
+  if(source){const sourceCenter=binCenter(source.channelIndex,this.numChannels,this.sampleRate),targetCenter=binCenter(targetChannelIndex,this.numChannels,this.sampleRate),offsetShift=sourceCenter-targetCenter;target.corrector.phase=source.corrector.phase;target.corrector.setOffset(wrapFrequency(source.corrector.offsetHz+offsetShift,this.channelSampleRate));target.frequencyEstimateHz=wrapFrequency(source.frequencyEstimateHz+offsetShift,this.channelSampleRate);target.synchronization={...source.synchronization};target.matchedFilter=source.matchedFilter;target.timingLoop=source.timingLoop;target.timingSymbols=source.timingSymbols;source.matchedFilter=null;source.timingLoop=null;source.timingSymbols=0;source.lastTrackId=track.id;source.trackId=null;source.state="handoff";}
   target.trackId=track.id;target.lastTrackId=track.id;target.state="reacquiring";target.hitCount=0;target.missCount=0;
   track.channelIndex=targetChannelIndex;track.state="reacquiring";track.reacquireHits=0;
   if(Number.isFinite(absoluteCenterOffsetHz))track.absoluteCenterOffsetHz=absoluteCenterOffsetHz;

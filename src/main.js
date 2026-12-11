@@ -42,12 +42,12 @@ $("file").addEventListener("change",async event=>{
 });
 $("runTests").addEventListener("click",async()=>{
   const results=[];
-  const check=(name,fn)=>{try{fn();results.push({name,ok:true});}catch(error){results.push({name,ok:false,error:error.message});}};
-  check("FFT rejects non-power-of-two input",()=>{let threw=false;try{spectrum({i:new Float64Array(3),q:new Float64Array(3)},48000);}catch{threw=true;}if(!threw)throw Error("Expected validation error");});
-  check("IQ text parser reads pairs",()=>{const x=parseIqText("1,0\n0,1");if(x.i.length!==2||x.q[1]!==1)throw Error("Pair parse mismatch");});
-  check("FFT places a bin-centred tone at expected frequency",()=>{const n=256,rate=256,k=16,i=new Float64Array(n),q=new Float64Array(n);for(let t=0;t<n;t++){i[t]=Math.cos(2*Math.PI*k*t/n);q[t]=Math.sin(2*Math.PI*k*t/n);}const s=spectrum({i,q},rate,{window:"rect"});const p=s.powerDb.indexOf(Math.max(...s.powerDb));if(Math.abs(s.frequencies[p]-16)>1e-9)throw Error(`Expected +16 Hz, got ${s.frequencies[p]}`);});
-  check("Int16 binary importer normalizes signed samples",()=>{const b=new ArrayBuffer(8),v=new DataView(b);v.setInt16(0,16384,true);v.setInt16(2,-16384,true);v.setInt16(4,-32768,true);v.setInt16(6,32767,true);const x=parseIqBinary(b,{format:"int16le"});if(x.i[0]!==.5||x.q[0]!==-.5||x.i[1]!==-1)throw Error("Int16 scaling mismatch");});
-  check("Plugin errors are isolated",async()=>{plugins.register({id:"test-failing",process(){throw Error("expected");}});const r=await plugins.run({i:[1],q:[0]});if(!r.some(x=>x.id==="test-failing"&&!x.ok))throw Error("Failure not isolated");plugins.unregister("test-failing");});
+  const check=async(name,fn)=>{try{await fn();results.push({name,ok:true});}catch(error){results.push({name,ok:false,error:error.message});}};
+  await check("FFT rejects non-power-of-two input",()=>{let threw=false;try{spectrum({i:new Float64Array(3),q:new Float64Array(3)},48000);}catch{threw=true;}if(!threw)throw Error("Expected validation error");});
+  await check("IQ text parser reads pairs",()=>{const x=parseIqText("1,0\n0,1");if(x.i.length!==2||x.q[1]!==1)throw Error("Pair parse mismatch");});
+  await check("FFT places a bin-centred tone at expected frequency",()=>{const n=256,rate=256,k=16,i=new Float64Array(n),q=new Float64Array(n);for(let t=0;t<n;t++){i[t]=Math.cos(2*Math.PI*k*t/n);q[t]=Math.sin(2*Math.PI*k*t/n);}const s=spectrum({i,q},rate,{window:"rect"});const p=s.powerDb.indexOf(Math.max(...s.powerDb));if(Math.abs(s.frequencies[p]-16)>1e-9)throw Error(`Expected +16 Hz, got ${s.frequencies[p]}`);});
+  await check("Int16 binary importer normalizes signed samples",()=>{const b=new ArrayBuffer(8),v=new DataView(b);v.setInt16(0,16384,true);v.setInt16(2,-16384,true);v.setInt16(4,-32768,true);v.setInt16(6,32767,true);const x=parseIqBinary(b,{format:"int16le"});if(x.i[0]!==.5||x.q[0]!==-.5||x.i[1]!==-1)throw Error("Int16 scaling mismatch");});
+  await check("Plugin errors are isolated",async()=>{plugins.register({id:"test-failing",process(){throw Error("expected");}});const r=await plugins.run({i:[1],q:[0]});if(!r.some(x=>x.id==="test-failing"&&!x.ok))throw Error("Failure not isolated");plugins.unregister("test-failing");});
   const list=$("testResults");list.replaceChildren();
   for(const result of results){const li=document.createElement("li");li.className=result.ok?"pass":"fail";li.textContent=`${result.ok?"PASS":"FAIL"} · ${result.name}${result.error?`: ${result.error}`:""}`;list.append(li);}
   const failed=results.filter(x=>!x.ok).length;setStatus(`SELF-TESTS · ${results.length-failed}/${results.length} PASSED`);

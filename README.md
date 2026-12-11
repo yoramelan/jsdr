@@ -141,6 +141,21 @@ Third-party receiver pages may block embedding or sample access through browser 
 
 The critically sampled PFB still has finite transition bands; emissions that occupy the same channel or straddle a channel edge may not be cleanly separable. Adjacent-bin association uses estimated center-frequency proximity and can fail when frequency estimates are poor or when distinct signals are closer than the configured association tolerance. The NCO phase is preserved across handoff, but branch-dependent PFB phase and filter transients are not calibrated out. Carrier estimates based on mean phase increment are unreliable for some modulations. Gardner recovery needs more than two samples per symbol, a suitable pulse shape and a credible symbol-rate estimate. CRC verification only checks a supplied checksum against supplied frame bytes; it does not establish protocol identity, FEC correction or authenticity.
 
+
+## Moving-signal laboratory and frame collection
+
+- `src/tracking-lab.js` generates deterministic block-invariant complex-IQ sweeps with carrier drift, seeded noise, optional fading, dropout intervals and a second independent emission. Its runner exercises the actual PFB → per-channel UASE → automatic association/handoff path and retries all unaccepted PFB input under backpressure.
+- Automatic handoff is now hysteretic: an adjacent candidate must persist for the configured number of analysis hits, unless the source channel has met its loss threshold. Events record stable track ID, source/target bins, sample position, estimated RF center and retained phase/timing/synchronization state.
+- RF-center tracking unwraps critically sampled PFB aliases against recent adjacent-bin tracks. Without this correction, a tone crossing a channel Nyquist edge can appear to jump by one channel spacing even though its physical RF frequency is continuous.
+- The PFB prototype defaults to a 16-tap-per-phase Kaiser window (β=8.6) and a 0.49 channel-normalized cutoff. The window, beta, cutoff and tap count remain configurable. Longer prototypes increase compute and filter latency; a critically sampled PFB still has a finite transition region and cannot perfectly isolate arbitrarily close signals.
+- `src/channel-frames.js` provides bounded per-channel queues for frames returned by an explicitly registered parser. It copies and caps the parser-supplied frame bytes, records overflow, and invokes CRC verification only when that parser supplies actual frame bytes and an expected checksum. No parser is bundled by default; an empty registry means no frame decode or integrity result.
+- CRC-16/CCITT-FALSE and CRC-32/IEEE are verification algorithms only. A matching CRC does not prove sender authenticity, protocol identity or successful FEC; FEC remains unsupported.
+- The browser adds a deterministic moving-signal lab and reports automatic handoffs, lost/reacquired tracks and parser-backed CRC states. The simulation is clearly labelled and never presented as live RF.
+
+### Tracking lab validation scope
+
+The deterministic tests cover actual automatic channel-1 to channel-2 handoff through the PFB and rolling UASE, stable track identity, fade/dropout/loss/reacquisition, simultaneous emissions in adjacent channels, block-invariant sweep generation, parser-integrated CRC reporting, bounded frame queues and a Kaiser prototype stop-band check. They do not constitute a hardware receiver qualification or a universal BER/adjacent-channel rejection guarantee.
+
 ## Safety and scope
 
 Use only signals you are legally permitted to receive and analyze. This project does not attempt to bypass encryption or access controls.
@@ -150,7 +165,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 - `src/dsp.js`: FFT and spectrum primitives.
 - `src/uase.js`: Universal Adaptive Signal Engine: spectral detection, cyclic autocorrelation, spectral-correlation slices, carrier/timing estimates, synchronization assessment and decoder selection.
 - `src/channelizer.js`: bounded polyphase FFT channelizer, automatic channel mapping, phase-continuous NCO, RRC matched filtering and Gardner timing recovery.
-- `src/channel-tracker.js`: bounded rolling per-channel UASE, stable signal tracks, adjacent-bin handoff and synchronization holdover.
+- `src/channel-tracker.js`: bounded rolling per-channel UASE, alias-aware stable signal tracks, hysteretic adjacent-bin handoff and synchronization holdover.\n- `src/tracking-lab.js`: deterministic moving-signal generator and bounded PFB-to-UASE laboratory runner.\n- `src/channel-frames.js`: bounded parser-backed per-channel frame queues with CRC reporting.
 - `src/frame-integrity.js`: CRC-16/CCITT-FALSE and CRC-32/IEEE verification interfaces; FEC explicitly unsupported.
 - `src/iq.js`: IQ parsing and validation.
 - `src/receiver.js`: adapter lifecycle and synthetic demonstration source.
@@ -160,7 +175,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 - `src/worker-dsp-bridge.js` and `src/dsp-worker.js`: bounded ordered Worker queue and worker-side calibrated DSP.
 - `src/plugins.js`: plugin lifecycle manager.
 - `src/main.js`: browser application.
-- `tests/core.test.js`, `tests/browser-input.test.js`, `tests/universal-signal.test.js`, `tests/uase.test.js`, `tests/channelizer.test.js`, `tests/channel-tracker.test.js` and `tests/frame-integrity.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
+- `tests/core.test.js`, `tests/browser-input.test.js`, `tests/universal-signal.test.js`, `tests/uase.test.js`, `tests/channelizer.test.js`, `tests/channel-tracker.test.js`, `tests/tracking-lab.test.js`, `tests/channel-frames.test.js` and `tests/frame-integrity.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
 
 ## Status
 

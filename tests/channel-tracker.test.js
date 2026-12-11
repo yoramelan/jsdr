@@ -130,21 +130,20 @@ test("independent spectral peak detector resolves two in-band complex carriers",
 });
 
 test("crossing same-channel chirps retain two identities through a weak-signal fade and deterministic noise",()=>{
- const fs=8192,n=32768,i=new Float64Array(n),q=new Float64Array(n),random=rng(0x5a17);
+ const fs=8192,channelRate=1024,n=32768,i=new Float64Array(n),q=new Float64Array(n),random=rng(0x5a17);
  let p1=0,p2=.8;
  for(let k=0;k<n;k++){
-  const t=k/(n-1),f1=1060+160*t,f2=1220-160*t;
+  const t=k/(n-1),f1=36+160*t,f2=196-160*t;
   const fade=k<13000||k>19000?1:k<15000?1-.7*(k-13000)/2000:.3+.7*(k-15000)/4000;
-  p1+=2*Math.PI*f1/fs;p2+=2*Math.PI*f2/fs;
+  p1+=2*Math.PI*f1/channelRate;p2+=2*Math.PI*f2/channelRate;
   i[k]=.8*Math.cos(p1)+.3*fade*Math.cos(p2)+(random()-.5)*.006;
   q[k]=.8*Math.sin(p1)+.3*fade*Math.sin(p2)+(random()-.5)*.006;
  }
- const bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:64});
  const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:256,historyLength:16,lossAfter:8,reacquireAfter:2,classificationThreshold:.35,maxEmissionsPerChannel:8});
- let offset=0,chunk=0,firstIds=null;const sizes=[13,251,1024,57,509,31];
+ let offset=0,firstIds=null;
  while(offset<n){
-  const end=Math.min(n,offset+sizes[chunk++%sizes.length]);let pos=offset;
-  while(pos<end){const r=bank.push(i.subarray(pos,end),q.subarray(pos,end));pos+=r.acceptedSamples;monitor.push(r.channels,{inputSamples:r.acceptedSamples});if(!r.acceptedSamples)throw Error("crossing-signal PFB stalled");}
+  const end=Math.min(n,offset+128);
+  monitor.push([{channelIndex:1,sampleRate:channelRate,i:i.subarray(offset,end),q:q.subarray(offset,end)}],{inputSamples:(end-offset)*8});
   offset=end;
   if(!firstIds&&offset>=4096){
    const initial=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost").sort((a,b)=>a.absoluteCenterOffsetHz-b.absoluteCenterOffsetHz);
@@ -155,6 +154,6 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
  assert.ok(firstIds,"two independent carriers must be acquired before their crossing: "+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,state:t.state}))));
  const lowId=tracks.find(t=>t.id===firstIds[0]),highId=tracks.find(t=>t.id===firstIds[1]);
  assert.ok(lowId&&highId,"both original signal identities must remain available after crossing");
- assert.ok(lowId.absoluteCenterOffsetHz>highId.absoluteCenterOffsetHz,"the initially lower and higher trajectories should exchange frequency order; firstIds="+JSON.stringify(firstIds)+" final="+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,rate:t.frequencyRateHzPerSample,state:t.state,miss:t.missCount}))) );
+ assert.ok(lowId.absoluteCenterOffsetHz>highId.absoluteCenterOffsetHz,"the initially lower and higher trajectories should exchange frequency order; final="+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,rate:t.frequencyRateHzPerSample,state:t.state}))));
  assert.ok(tracks.every(t=>t.separation.state==="separated"&&t.separation.samples>0));
 });

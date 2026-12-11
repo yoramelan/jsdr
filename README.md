@@ -1,0 +1,53 @@
+# AURORA / JSDR
+
+A browser-first, modular software-defined radio analysis workbench. This repository is the clean implementation target for AURORA.
+
+## Current foundation (0.1.0)
+
+- Radix-2 complex FFT with Hann windowing and correctly scaled frequency-bin mapping.
+- IQ import for CSV/text pairs, interleaved Float32 LE, and interleaved Int16 LE.
+- Explicit input validation and configurable sample rate / binary format.
+- Receiver adapter lifecycle contract. The included demo adapter is synthetic and clearly labelled.
+- Plugin registration, enable/disable, execution isolation, and removal.
+- Browser UI for IQ file import, spectrum analysis, and deterministic self-tests.
+- No external runtime dependencies.
+
+## Run
+
+Requires Node.js 20+ for tests.
+
+```sh
+npm test
+npm run serve
+```
+
+Open http://localhost:8080. For browsers, serve over HTTP rather than opening index.html with file://.
+
+## Signal and receiver limitations
+
+This application analyzes IQ samples supplied by the user or a registered adapter. It does **not** currently tune physical RF hardware, provide an RF front end, demodulate voice, decode digital protocols, or fetch arbitrary remote SDR streams.
+
+The legacy receiver pages are preserved as references, not represented as integrated data sources:
+
+- https://rx-tx.info/map-sdr-points
+- http://94.159.134.215:8073/#freq=14215200,mod=usb,sql=-150
+- http://sm2byc.ddns.net:8073/?
+
+Third-party receiver pages may block embedding or sample access through browser same-origin, CORS, mixed-content, and undocumented API restrictions. A real receiver adapter requires a documented API/protocol and operator authorization.
+
+## Safety and scope
+
+Use only signals you are legally permitted to receive and analyze. This project does not attempt to bypass encryption or access controls.
+
+## Architecture
+
+- `src/dsp.js`: FFT and spectrum primitives.
+- `src/iq.js`: IQ parsing and validation.
+- `src/receiver.js`: adapter lifecycle and synthetic demonstration source.
+- `src/plugins.js`: plugin lifecycle manager.
+- `src/main.js`: browser application.
+- `tests/core.test.js`: deterministic automated tests using Node's built-in test runner.
+
+## Status
+
+This is an initial engineering foundation, not a finished SDR receiver. See the repository history for verified incremental commits.

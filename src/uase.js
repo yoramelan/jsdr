@@ -30,12 +30,14 @@ export function estimateSpectrum(input,{fftSize=1024,hopSize=Math.floor(fftSize/
 }
 
 /** Detect spectral emissions against a robust median noise-floor estimate. */
-export function detectSignals(input,{fftSize=1024,hopSize=Math.floor(fftSize/2),thresholdDb=8,minSnrDb=6,minBins=2,maxSignals=32}={}){
-  const spec=estimateSpectrum(input,{fftSize,hopSize});
+export function detectSpectrum(spectrumData,{thresholdDb=8,minSnrDb=6,minBins=2,maxSignals=32}={}){
+  const frequency=spectrumData.frequency;
+  const power=spectrumData.power??Float64Array.from(spectrumData.powerDbfs??[],db=>10**(db/10));
+  if(!frequency||!power||frequency.length!==power.length||frequency.length<8)throw new TypeError("Spectrum requires matching frequency and power arrays");
   if(!Number.isFinite(thresholdDb)||thresholdDb<0||!Number.isFinite(minSnrDb)||minSnrDb<0)throw new RangeError("Detection thresholds must be non-negative");
   if(!Number.isSafeInteger(minBins)||minBins<1||!Number.isSafeInteger(maxSignals)||maxSignals<1)throw new RangeError("minBins and maxSignals must be positive integers");
-  const floor=Math.max(median(spec.power),1e-30),threshold=floor*10**(thresholdDb/10),active=[];
-  for(let k=1;k<spec.power.length-1;k++)active.push(spec.power[k]>=threshold);
+  const floor=Math.max(median(power),1e-30),threshold=floor*10**(thresholdDb/10),active=[];
+  for(let k=1;k<power.length-1;k++)active.push(power[k]>=threshold);
   const groups=[];let start=-1;
   for(let k=0;k<active.length;k++){
     if(active[k]&&start<0)start=k+1;
@@ -43,15 +45,19 @@ export function detectSignals(input,{fftSize=1024,hopSize=Math.floor(fftSize/2),
       const end=(active[k]&&k===active.length-1)?k+1:k;
       if(end-start+1>=minBins){
         let sum=0,weighted=0,peak=0;
-        for(let b=start;b<=end;b++){const p=spec.power[b];sum+=p;weighted+=p*spec.frequency[b];peak=Math.max(peak,p);}
+        for(let bin=start;bin<=end;bin++){const p=power[bin];sum+=p;weighted+=p*frequency[bin];peak=Math.max(peak,p);}
         const avg=sum/(end-start+1),snrDb=10*Math.log10(avg/floor);
-        if(snrDb>=minSnrDb)groups.push({startBin:start,endBin:end,centerOffsetHz:weighted/(sum||1),bandwidthHz:(end-start+1)*spec.binWidthHz,peakPower:peak,meanPower:avg,snrDb,confidence:clamp(1-Math.exp(-snrDb/12),0,0.999)});
+        if(snrDb>=minSnrDb)groups.push({startBin:start,endBin:end,centerOffsetHz:weighted/(sum||1),bandwidthHz:(end-start+1)*(spectrumData.binWidthHz??Math.abs(frequency[1]-frequency[0])),peakPower:peak,meanPower:avg,snrDb,confidence:clamp(1-Math.exp(-snrDb/12),0,.999)});
       }
       start=-1;
     }
   }
-  groups.sort((a,b)=>b.snrDb-a.snrDb);
-  return Object.freeze({noiseFloorPower:floor,noiseFloorDb:10*Math.log10(floor),signals:groups.slice(0,maxSignals).map((g,index)=>Object.freeze({...g,id:`emission-${index+1}`,centerFrequencyHz:input.centerFrequencyHz==null?null:input.centerFrequencyHz+g.centerOffsetHz})),spectrum:spec});
+  groups.sort((x,y)=>y.snrDb-x.snrDb);
+  return Object.freeze({noiseFloorPower:floor,noiseFloorDb:10*Math.log10(floor),signals:groups.slice(0,maxSignals).map((g,index)=>Object.freeze({...g,id:`emission-${index+1}`,centerFrequencyHz:spectrumData.centerFrequencyHz==null?null:spectrumData.centerFrequencyHz+g.centerOffsetHz})),spectrum:spectrumData});
+}
+export function detectSignals(input,options={}){
+  const spec=estimateSpectrum(input,{fftSize:options.fftSize??1024,hopSize:options.hopSize??Math.floor((options.fftSize??1024)/2)});
+  return detectSpectrum(spec,options);
 }
 
 /** Cyclic autocorrelation estimate at a requested cycle frequency and sample lag. */
@@ -137,7 +143,8 @@ export function analyzeSignal(input,{registry=null,fftSize=1024,hopSize=Math.flo
   const carrier=estimateCarrier(s),timing=estimateSymbolRate(s);
   const cyclicAlphas=alphaHzCandidates??(timing.candidateHz?[timing.candidateHz]:[]);
   const cyclic=cyclicAlphas.map(alphaHz=>cyclicAutocorrelation(s,{alphaHz,lagSamples:1,component:"power"}));
-  const modulation=recognizeModulation(s,{minimumConfidence:classificationThreshold});
+  const rawModulation=recognizeModulation(s,{minimumConfidence:classificationThreshold});
+  const modulation=detection.signals.length?rawModulation:{...rawModulation,modulation:"unknown",confidence:0,reason:"No emission passed signal-detection thresholds; modulation is not asserted"};
   const selected=modulation.modulation!=="unknown"&&detection.signals.length?registry?.discover({modulation:modulation.modulation})??[]:[];
   const decoder=selected.length?{state:"candidate",id:selected[0].id,version:selected[0].version,modulation:modulation.modulation,confidence:modulation.confidence}: {state:"unsupported",reason:!detection.signals.length?"No emission met the detection threshold":`No sufficiently confident installed decoder for ${modulation.modulation}`};
   return Object.freeze({state:"ready",sampleCount:s.i.length,detection:{noiseFloorDb:detection.noiseFloorDb,signalCount:detection.signals.length,signals:detection.signals},carrier,timing,cyclic,modulation,decoder,synchronization:assessSynchronization(s)});

@@ -56,11 +56,15 @@ export async function readIqFile(file, options = {}) {
     if (typeof file.text !== "function") throw new TypeError("Text file input must provide text()");
     const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new RangeError("maxBytes must be a positive safe integer");
-    if (file.size > maxBytes) throw new RangeError(`IQ file exceeds the ${maxBytes} byte limit`);
-    return parseIqText(await file.text(), options);
+    if (Number.isFinite(file.size) && file.size > maxBytes) throw new RangeError(`IQ file exceeds the ${maxBytes} byte limit`);
+    const text = await file.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) throw new RangeError(`IQ file exceeds the ${maxBytes} byte limit`);
+    return parseIqText(text, options);
   }
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new RangeError("maxBytes must be a positive safe integer");
-  if (file.size > maxBytes) throw new RangeError(`IQ file exceeds the ${maxBytes} byte limit`);
-  return parseIqBinary(await file.arrayBuffer(), options);
+  if (Number.isFinite(file.size) && file.size > maxBytes) throw new RangeError(`IQ file exceeds the ${maxBytes} byte limit`);
+  const buffer = await file.arrayBuffer();
+  if (buffer.byteLength > maxBytes) throw new RangeError(`IQ file exceeds the ${maxBytes} byte limit`);
+  return parseIqBinary(buffer, options);
 }

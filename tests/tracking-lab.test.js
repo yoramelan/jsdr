@@ -12,7 +12,7 @@ test("moving sweep crosses a real PFB boundary and triggers automatic stable-ID 
   signal:{startFrequencyHz:1280,sweepHzPerSecond:180,amplitude:.85,noiseRms:.001,seed:77}});
  assert.equal(result.sampleCount,32768);
  assert.ok(result.handoffs.some(e=>e.reason==="automatic"&&e.fromChannel===1&&e.toChannel===2),
-  "the live PFB/UASE path must hand the same moving emission from channel 1 to 2");
+  `the live PFB/UASE path must hand channel 1 to 2; events=${JSON.stringify(result.handoffs)} tracks=${JSON.stringify(result.tracks.map(x=>({id:x.id,ch:x.channelIndex,state:x.state,center:x.absoluteCenterOffsetHz,snr:x.snrDb,miss:x.missCount})))} detections=${JSON.stringify(result.updates.filter(x=>x.confidence>.1).map(x=>({ch:x.channelIndex,state:x.state,center:x.absoluteCenterOffsetHz,snr:x.snrDb,confidence:x.confidence})))}`);
  const automatic=result.handoffs.filter(e=>e.reason==="automatic");
  assert.ok(automatic.every(e=>e.trackId&&Number.isFinite(e.absoluteCenterOffsetHz)));
  const ids=new Set(automatic.map(e=>e.trackId));assert.ok(ids.size>=1);

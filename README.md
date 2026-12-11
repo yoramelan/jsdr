@@ -4,7 +4,9 @@ A browser-first, modular software-defined radio analysis workbench. This reposit
 
 ## Current foundation (0.1.0)
 
-- Radix-2 complex FFT with Hann windowing and correctly scaled frequency-bin mapping.
+- Radix-2 complex FFT with coherent-gain-corrected dBFS peak levels, power spectral density in dBFS/Hz, window equivalent-noise bandwidth, and correctly scaled frequency-bin mapping.
+- Rectangular and symmetric Hann windows with reported coherent gain and ENBW.
+- Bounded-memory overlapping IQ frame iteration via `processIqChunks`; incomplete final frames are intentionally dropped.
 - IQ import for strict two-column CSV/text pairs, interleaved Float32 LE, Int16 LE, and unsigned 8-bit offset-binary IQ.
 - Import safeguards: positive sample-rate validation, complete-pair checks, finite-value checks, an 8-million-pair default ceiling, and a 64 MiB file-size ceiling.
 - DSP rejects non-finite vectors, mismatched I/Q lengths, unsupported windows, and invalid FFT lengths.

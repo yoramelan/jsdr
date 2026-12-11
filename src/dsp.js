@@ -1,5 +1,5 @@
 export function isPowerOfTwo(n) {
-  return Number.isSafeInteger(n) && n > 0 && Math.log2(n) % 1 === 0;
+  return Number.isSafeInteger(n) && n > 0 && (BigInt(n) & BigInt(n - 1)) === 0n;
 }
 
 function validateVector(values, name) {

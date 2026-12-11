@@ -6,7 +6,8 @@ import { PluginManager } from "./plugins.js";
 import { createSyntheticAdapter, ReceiverManager } from "./receiver.js";
 
 const $ = id => document.getElementById(id);
-const state = { iq: null, source: "NO SOURCE" };\nlet importedIq = null;
+const state = { iq: null, source: "NO SOURCE" };
+let importedIq = null;
 const plugins = new PluginManager();
 const receivers = new ReceiverManager();
 receivers.register(createSyntheticAdapter());

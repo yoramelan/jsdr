@@ -125,6 +125,22 @@ The legacy receiver pages are preserved as references, not represented as integr
 
 Third-party receiver pages may block embedding or sample access through browser same-origin, CORS, mixed-content, and undocumented API restrictions. A real receiver adapter requires a documented API/protocol and operator authorization.
 
+
+## Persistent multi-channel tracking and frame integrity
+
+- `src/channel-tracker.js` adds a fixed-capacity complex-IQ ring per PFB channel, rolling UASE windows, bounded confidence histories, stable track identifiers, acquisition/tracking/loss/reacquisition states, and per-channel decoder-registry assessment.
+- Each channel retains its own phase-continuous NCO, carrier-correction estimate, matched-filter history, optional Gardner timing loop and synchronization holdover state. NCO frequency changes do not reset phase.
+- Adjacent-bin handoff can retain the track ID, timing/synchronization state and NCO phase when the estimated absolute RF centers agree. The handoff only transfers the correction oscillator state; it does not claim that arbitrary PFB branches have identical carrier phase or that an RF signal is decoded.
+- The rolling analyzer has fixed-size per-channel windows, fixed-length confidence history, and a configurable maximum track count. Reset clears histories, track state, oscillator phase and timing loops.
+- `PersistentChannelAnalyzer.configureTiming(channelIndex, symbolRateHz)` enables persistent RRC matched filtering and Gardner timing recovery when a symbol-rate estimate is supplied or validated. Automatic UASE envelope-period estimates remain hypotheses: constant-envelope PSK/FSK may require an externally established symbol rate.
+- `GardnerTimingRecovery` now has a smoothed normalized timing-error detector, configurable clock-deviation bounds, persistent proportional/integral loop state, clock-offset telemetry and deterministic split-block validation using pulse-shaped BPSK/QPSK and noisy carrier-offset CPFSK vectors.
+- `src/frame-integrity.js` implements CRC-16/CCITT-FALSE and CRC-32/IEEE and compares received frame bytes with an independently supplied expected checksum. Missing checksums return `unverified`; CRC failure returns `failed`. Forward-error correction is explicitly `unsupported` until an actual FEC decoder is implemented. These helpers do not infer a frame format or decode a protocol.
+- The browser shows persistent live channel tracks, confidence history summaries, loss/reacquisition and synchronization state while complex IQ streams. The existing batch **Channelize IQ** action remains separate.
+
+### Tracking and synchronization limits
+
+The critically sampled PFB still has finite transition bands; emissions that occupy the same channel or straddle a channel edge may not be cleanly separable. Adjacent-bin association uses estimated center-frequency proximity and can fail when frequency estimates are poor or when distinct signals are closer than the configured association tolerance. The NCO phase is preserved across handoff, but branch-dependent PFB phase and filter transients are not calibrated out. Carrier estimates based on mean phase increment are unreliable for some modulations. Gardner recovery needs more than two samples per symbol, a suitable pulse shape and a credible symbol-rate estimate. CRC verification only checks a supplied checksum against supplied frame bytes; it does not establish protocol identity, FEC correction or authenticity.
+
 ## Safety and scope
 
 Use only signals you are legally permitted to receive and analyze. This project does not attempt to bypass encryption or access controls.
@@ -133,7 +149,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 
 - `src/dsp.js`: FFT and spectrum primitives.
 - `src/uase.js`: Universal Adaptive Signal Engine: spectral detection, cyclic autocorrelation, spectral-correlation slices, carrier/timing estimates, synchronization assessment and decoder selection.
-- `src/channelizer.js`: bounded polyphase FFT channelizer, automatic channel mapping, NCO frequency correction, RRC matched filtering, Gardner timing recovery and per-channel UASE/decoder assessment.
+- `src/channelizer.js`: bounded polyphase FFT channelizer, automatic channel mapping, phase-continuous NCO, RRC matched filtering and Gardner timing recovery.\n- `src/channel-tracker.js`: bounded rolling per-channel UASE, stable signal tracks, adjacent-bin handoff and synchronization holdover.\n- `src/frame-integrity.js`: CRC-16/CCITT-FALSE and CRC-32/IEEE verification interfaces; FEC explicitly unsupported.
 - `src/iq.js`: IQ parsing and validation.
 - `src/receiver.js`: adapter lifecycle and synthetic demonstration source.
 - `src/streaming.js`: deterministic synthetic block source and timer-free streaming session controller.
@@ -142,7 +158,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 - `src/worker-dsp-bridge.js` and `src/dsp-worker.js`: bounded ordered Worker queue and worker-side calibrated DSP.
 - `src/plugins.js`: plugin lifecycle manager.
 - `src/main.js`: browser application.
-- `tests/core.test.js`, `tests/browser-input.test.js`, `tests/universal-signal.test.js` and `tests/uase.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
+- `tests/core.test.js`, `tests/browser-input.test.js`, `tests/universal-signal.test.js`, `tests/uase.test.js`, `tests/channelizer.test.js`, `tests/channel-tracker.test.js` and `tests/frame-integrity.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
 
 ## Status
 

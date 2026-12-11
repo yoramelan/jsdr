@@ -10,6 +10,7 @@ import { analyzeChannelizedCapture, PolyphaseChannelizer, selectChannelCandidate
 import { PersistentChannelAnalyzer } from "./channel-tracker.js";
 import { ChannelFrameCollector } from "./channel-frames.js";
 import { runMovingSignalBlocks } from "./tracking-lab.js";
+import { Ax25UiFrameParser } from "./protocols/ax25-ui.js";
 import { createDefaultDecoderRegistry } from "./builtin-decoders.js";
 
 const $ = id => document.getElementById(id);
@@ -19,6 +20,9 @@ let liveChannelizer = null;
 let liveChannelAnalyzer = null;
 let liveChannelizedSamples = 0;
 let liveFrameCollector = null;
+let liveSeparatedBlocks = 0;
+const ax25Parsers = new Map();
+function installAx25Parsers(collector){for(const [channel,parser] of ax25Parsers)collector.registerParser(channel,({bits})=>parser.push(bits),{id:"ax25-ui-v2.2",inputType:"demodulated-bits"});}
 const plugins = new PluginManager();
 const receivers = new ReceiverManager();
 const decoderRegistry = createDefaultDecoderRegistry();
@@ -143,6 +147,7 @@ function feedLiveChannelizer(i,q,sampleRate) {
   if(!liveChannelizer||liveChannelizer.sampleRate!==sampleRate){
     liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:128});
     liveFrameCollector=new ChannelFrameCollector({maxChannels:8,maxFramesPerChannel:32,maxFrameBytes:4096});
+    installAx25Parsers(liveFrameCollector);
     liveChannelAnalyzer=new PersistentChannelAnalyzer(sampleRate,{numChannels:8,windowSize:4096,analysisHop:256,fftSize:256,historyLength:24,registry:decoderRegistry,frameCollector:liveFrameCollector});
     liveChannelizedSamples=0;
   }
@@ -151,7 +156,9 @@ function feedLiveChannelizer(i,q,sampleRate) {
     const result=liveChannelizer.push(i.subarray(offset),q.subarray(offset));
     offset+=result.acceptedSamples;
     liveChannelizedSamples+=result.channels.reduce((sum,ch)=>sum+ch.i.length,0);
-    liveChannelAnalyzer.push(result.channels,{inputSamples:result.acceptedSamples});
+    const analysisResult=liveChannelAnalyzer.push(result.channels,{inputSamples:result.acceptedSamples});
+    liveSeparatedBlocks+=analysisResult.separatedStreams.length;
+    renderLiveChannelTracking();
     if(!result.acceptedSamples)throw new Error("Live channelizer backpressure made no progress");
   }
 }
@@ -159,12 +166,12 @@ function renderLiveChannelTracking(){
   if(!liveChannelAnalyzer)return;
   const tracks=liveChannelAnalyzer.trackSnapshot();
   const active=tracks.filter(t=>t.state!=="lost"&&t.state!=="merged");
-  const rows=active.map(t=>`#${t.id} · CH ${t.channelIndex} · ${Number.isFinite(t.absoluteCenterOffsetHz)?t.absoluteCenterOffsetHz.toFixed(1)+" Hz":"RF —"} · ${t.state} · ${(t.confidence*100).toFixed(0)}% [${t.confidenceHistory.map(v=>Math.round(v*100)).join("/")}] · ${Number.isFinite(t.snrDb)?t.snrDb.toFixed(1)+" dB":"SNR —"} · ${t.synchronization.state}`);
+  const rows=active.map(t=>`#${t.id} · CH ${t.channelIndex} · ${Number.isFinite(t.absoluteCenterOffsetHz)?t.absoluteCenterOffsetHz.toFixed(1)+" Hz":"RF —"} · ${t.state} · ${(t.confidence*100).toFixed(0)}% [${t.confidenceHistory.map(v=>Math.round(v*100)).join("/")}] · ${Number.isFinite(t.snrDb)?t.snrDb.toFixed(1)+" dB":"SNR —"} · ${t.modulation?.modulation??"modulation pending"} · ${t.separation.state} ${t.separation.samples} samples · ${t.synchronization.state}`);
   const lost=tracks.filter(t=>t.state==="lost").length,merged=tracks.filter(t=>t.state==="merged").length;
   const handoffs=liveChannelAnalyzer.handoffEvents.filter(x=>x.reason==="automatic").length;
   const frames=liveChannelAnalyzer.frameCollector?.snapshot?.()??[];
   const frameSummary=frames.length?frames.map(x=>`CH${x.channelIndex}: ${x.verified} verified / ${x.failed} failed / ${x.unverified} unverified`).join(" · "):"No protocol parser registered; no frames or CRCs claimed.";
-  $("channelizerOutput").textContent=`LIVE CHANNEL TRACKING · ${tracks.length} track(s) · ${active.length} active/reacquiring · ${lost} lost · ${merged} merged · ${handoffs} automatic handoff(s) · ${liveChannelizedSamples.toLocaleString()} channel samples · bounded IQ ${liveChannelAnalyzer.snapshot().reduce((n,ch)=>n+ch.bufferedSamples,0).toLocaleString()}/${8*4096} samples\n${rows.length?rows.join("\n"):"No channel has met UASE detection thresholds."}\nFRAME INTEGRITY · ${frameSummary}\nDecoder status is a registry capability only; no protocol decode or FEC is asserted.`;
+  $("channelizerOutput").textContent=`LIVE CHANNEL TRACKING · ${tracks.length} track(s) · ${active.length} active/reacquiring · ${lost} lost · ${merged} merged · ${handoffs} automatic handoff(s) · ${liveChannelizedSamples.toLocaleString()} channel samples · ${liveSeparatedBlocks} separated branch blocks · bounded IQ ${liveChannelAnalyzer.snapshot().reduce((n,ch)=>n+ch.bufferedSamples,0).toLocaleString()}/${8*4096} samples\n${rows.length?rows.join("\n"):"No channel has met UASE detection thresholds."}\nFRAME INTEGRITY · ${frameSummary}\nDecoder status is a registry capability only; no protocol decode or FEC is asserted.`;
 }
 function drawFrames(frames, kind, sampleRate) {
   const latest = frames.at(-1);
@@ -261,6 +268,28 @@ $("runTrackingLab").addEventListener("click",()=>{
   const active=result.tracks.filter(x=>x.state!=="lost");
   $("trackingLabOutput").textContent=`DETERMINISTIC MOVING-SIGNAL LAB · ${result.sampleCount.toLocaleString()} RF samples · ${result.channelSamples.toLocaleString()} channel samples\n${events.length} automatic handoff(s) · ${result.tracks.length} stable track(s) · ${active.length} active/reacquired\n${rows.length?rows.join("\n"):"No automatic handoff met the configured confidence and hysteresis thresholds."}\nFrame parser registrations: ${collector.snapshot().length}. No protocol parser is bundled; no CRC or FEC success is inferred.`;
  }catch(error){$("trackingLabOutput").textContent=`TRACKING LAB ERROR · ${error.message}`;}
+});
+$("registerAx25Parser").addEventListener("click",()=>{
+ try{
+  const channel=Number($("ax25Channel").value),parser=new Ax25UiFrameParser({maxFrameBytes:2048,maxFramesPerPush:16});
+  ax25Parsers.set(channel,parser);
+  if(!liveFrameCollector)liveFrameCollector=new ChannelFrameCollector({maxChannels:8,maxFramesPerChannel:32,maxFrameBytes:4096});
+  liveFrameCollector.registerParser(channel,({bits})=>parser.push(bits),{id:"ax25-ui-v2.2",inputType:"demodulated-bits"});
+  if(liveChannelAnalyzer)liveChannelAnalyzer.frameCollector=liveFrameCollector;
+  $("ax25Output").textContent=`AX.25 UI parser registered on channel ${channel}. Awaiting actual demodulated, NRZI-decoded HDLC bits.`;
+ }catch(error){$("ax25Output").textContent=`PARSER REGISTRATION ERROR · ${error.message}`;}
+});
+$("parseAx25Bits").addEventListener("click",()=>{
+ try{
+  const channel=Number($("ax25Channel").value),raw=$("ax25Bits").value;
+  if(!ax25Parsers.has(channel))throw new Error("Register the AX.25 UI parser for this channel first");
+  if(!/^[01\\s,]*$/.test(raw))throw new Error("Input must contain only 0/1 bits and whitespace or commas");
+  const bits=Uint8Array.from(raw.replace(/[\\s,]/g,""),v=>Number(v));
+  const result=liveChannelAnalyzer?liveChannelAnalyzer.pushProtocolBits(channel,bits):{frameReports:liveFrameCollector.pushBits(channel,bits)};
+  const records=liveFrameCollector.drain(channel);
+  const rows=records.map(record=>{const meta=record.metadata??{},payload=meta.information?new TextDecoder().decode(meta.information):"";return `#${record.sequence} ${record.integrity.state.toUpperCase()} · ${meta.source?.callsign??"?"} → ${meta.destination?.callsign??"?"} · PID 0x${(meta.pid??0).toString(16)} · ${payload}`;});
+  $("ax25Output").textContent=`AX.25 UI · ${bits.length} input bits · ${result.frameReports.length} frame(s) · ${rows.length?rows.join("\\n"):"No complete valid UI frame in this input block."}\\nFCS uses CRC-16/X-25. CRC failure is reported, never corrected; FEC is unsupported.`;
+ }catch(error){$("ax25Output").textContent=`AX.25 PARSE ERROR · ${error.message}`;}
 });
 $("streamStart").addEventListener("click", () => { void startSelectedStream(); });
 $("streamStop").addEventListener("click", () => { void stopStreaming(); setStatus("INPUT STOPPED"); });

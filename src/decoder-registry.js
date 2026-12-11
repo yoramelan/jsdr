@@ -32,6 +32,8 @@ export class DecoderRegistry {
   async decode(id, signal, options = {}) {
     const entry = this.#decoders.get(id);
     if (!entry || !entry.enabled) return signalResult("unsupported", { decoderId: id, reason: "Decoder is unavailable or disabled" });
+    if (signal?.metadata?.encrypted === true) return signalResult("encrypted", { decoderId: id, reason: "Input metadata explicitly marks this signal as encrypted; no decryption is attempted" });
+    if (signal?.metadata?.corrupt === true) return signalResult("corrupt", { decoderId: id, reason: "Input metadata marks this signal as corrupt" });
     try {
       const result = await entry.decoder.decode(signal, options);
       if (!result || !SIGNAL_STATES.includes(result.state)) throw new TypeError("Decoder returned an invalid signal state");

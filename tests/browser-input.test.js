@@ -83,3 +83,17 @@ test("microphone bridge releases acquired media if audio context setup fails", a
   assert.equal(stopped, 1);
   assert.equal(bridge.running, false);
 });
+
+test("microphone stop cancels a pending permission request without leaking late tracks", async () => {
+  let resolvePermission, stopped = 0;
+  const bridge = new BrowserAudioInputBridge({
+    mediaDevices: { getUserMedia() { return new Promise(resolve => { resolvePermission = resolve; }); } },
+    AudioContextClass: class {}
+  });
+  const starting = bridge.start();
+  await bridge.stop();
+  resolvePermission({ getTracks: () => [{ stop() { stopped++; } }], getAudioTracks: () => [] });
+  await assert.rejects(starting, /cancelled/);
+  assert.equal(stopped, 1);
+  assert.equal(bridge.running, false);
+});

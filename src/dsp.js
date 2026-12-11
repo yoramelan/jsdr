@@ -124,3 +124,104 @@ export function* processIqChunks(iq, sampleRate, { chunkSize = 4096, hopSize = c
     };
   }
 }
+
+
+/**
+ * Stateful streaming IQ frame processor.
+ *
+ * push() accepts as many samples as the bounded ring can process within
+ * maxFramesPerPush. When backpressure is true, the caller must retry the
+ * unaccepted suffix; samples are never silently discarded.
+ */
+export class StreamingIqProcessor {
+  constructor(sampleRate, {
+    fftSize = 1024,
+    hopSize = fftSize,
+    maxBufferedSamples = fftSize * 2,
+    maxFramesPerPush = 16,
+    window = "hann"
+  } = {}) {
+    if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new RangeError("Sample rate must be positive");
+    if (!isPowerOfTwo(fftSize)) throw new RangeError("fftSize must be a power of two");
+    if (!Number.isSafeInteger(hopSize) || hopSize < 1 || hopSize > fftSize) throw new RangeError("hopSize must be an integer from 1 through fftSize");
+    if (!Number.isSafeInteger(maxBufferedSamples) || maxBufferedSamples < fftSize) throw new RangeError("maxBufferedSamples must be at least fftSize");
+    if (!Number.isSafeInteger(maxFramesPerPush) || maxFramesPerPush < 1) throw new RangeError("maxFramesPerPush must be a positive integer");
+    windowCoefficients(fftSize, window);
+    this.sampleRate = sampleRate;
+    this.fftSize = fftSize;
+    this.hopSize = hopSize;
+    this.maxBufferedSamples = maxBufferedSamples;
+    this.maxFramesPerPush = maxFramesPerPush;
+    this.window = window;
+    this._i = new Float64Array(maxBufferedSamples);
+    this._q = new Float64Array(maxBufferedSamples);
+    this._head = 0;
+    this._count = 0;
+    this._totalAccepted = 0;
+    this._framesEmitted = 0;
+  }
+
+  get bufferedSamples() { return this._count; }
+  get totalAcceptedSamples() { return this._totalAccepted; }
+  get framesEmitted() { return this._framesEmitted; }
+
+  _emitFrame() {
+    const i = new Float64Array(this.fftSize), q = new Float64Array(this.fftSize);
+    for (let n = 0; n < this.fftSize; n++) {
+      const index = (this._head + n) % this.maxBufferedSamples;
+      i[n] = this._i[index]; q[n] = this._q[index];
+    }
+    const startSample = this._totalAccepted - this._count;
+    const frame = {
+      startSample,
+      centerTimeSeconds: (startSample + this.fftSize / 2) / this.sampleRate,
+      spectrum: spectrum({ i, q }, this.sampleRate, { window: this.window })
+    };
+    this._head = (this._head + this.hopSize) % this.maxBufferedSamples;
+    this._count -= this.hopSize;
+    this._framesEmitted++;
+    return frame;
+  }
+
+  push(iqI, iqQ) {
+    validateVector(iqI, "I input"); validateVector(iqQ, "Q input");
+    if (iqI.length !== iqQ.length) throw new RangeError("I and Q input blocks must have equal lengths");
+    const frames = [];
+    let acceptedSamples = 0;
+    while (true) {
+      while (this._count >= this.fftSize && frames.length < this.maxFramesPerPush) {
+        frames.push(this._emitFrame());
+      }
+      if (acceptedSamples === iqI.length || frames.length >= this.maxFramesPerPush) break;
+      const free = this.maxBufferedSamples - this._count;
+      if (free === 0) break;
+      const amount = Math.min(free, iqI.length - acceptedSamples);
+      for (let n = 0; n < amount; n++) {
+        const index = (this._head + this._count + n) % this.maxBufferedSamples;
+        this._i[index] = iqI[acceptedSamples + n];
+        this._q[index] = iqQ[acceptedSamples + n];
+      }
+      this._count += amount;
+      this._totalAccepted += amount;
+      acceptedSamples += amount;
+    }
+    while (this._count >= this.fftSize && frames.length < this.maxFramesPerPush) {
+      frames.push(this._emitFrame());
+    }
+    return {
+      acceptedSamples,
+      frames,
+      backpressure: acceptedSamples < iqI.length,
+      bufferedSamples: this._count,
+      remainingCapacity: this.maxBufferedSamples - this._count,
+      totalAcceptedSamples: this._totalAccepted
+    };
+  }
+
+  reset() {
+    this._head = 0;
+    this._count = 0;
+    this._totalAccepted = 0;
+    this._framesEmitted = 0;
+  }
+}

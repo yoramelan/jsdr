@@ -3,3 +3,6 @@
 .stream-actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 18px}.stream-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stream-metrics>div{background:#0b1524;border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:5px}.stream-metrics span{font-size:.75rem;color:var(--muted)}.stream-metrics strong{font-size:1rem;font-variant-numeric:tabular-nums}
 
 .input-bridge-controls{display:grid;gap:8px;max-width:520px}.source-warning{font-size:.82rem;color:#e7c58a!important;background:#302719;border:1px solid #66502d;padding:10px 12px;border-radius:8px}.stream-metrics strong{overflow-wrap:anywhere}
+
+.decoder-capabilities { margin-top: .75rem; line-height: 1.7; overflow-wrap: anywhere; color: var(--muted, #aab8ca); }
+.decoder-output { white-space: pre-wrap; overflow-wrap: anywhere; background: #0b1422; color: #d7e5f4; border-radius: .6rem; padding: 1rem; min-height: 3rem; }

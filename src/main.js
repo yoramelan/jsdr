@@ -141,7 +141,7 @@ async function stopStreaming() {
 }
 function feedLiveChannelizer(i,q,sampleRate) {
   if(!liveChannelizer||liveChannelizer.sampleRate!==sampleRate){
-    liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});
+    liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:128});
     liveFrameCollector=new ChannelFrameCollector({maxChannels:8,maxFramesPerChannel:32,maxFrameBytes:4096});
     liveChannelAnalyzer=new PersistentChannelAnalyzer(sampleRate,{numChannels:8,windowSize:4096,analysisHop:256,fftSize:256,historyLength:24,registry:decoderRegistry,frameCollector:liveFrameCollector});
     liveChannelizedSamples=0;
@@ -258,7 +258,7 @@ $("runTrackingLab").addEventListener("click",()=>{
   const events=result.handoffs.filter(x=>x.reason==="automatic");
   const rows=events.map(x=>`#${x.trackId} · CH ${x.fromChannel} → CH ${x.toChannel} · ${x.absoluteCenterOffsetHz.toFixed(1)} Hz · ${x.sampleIndex} samples · phase ${x.carrierPhase.toFixed(3)} rad`);
   const active=result.tracks.filter(x=>x.state!=="lost");
-  $("trackingLabOutput").textContent=`DETERMINISTIC MOVING-SIGNAL LAB · ${result.sampleCount.toLocaleString()} RF samples · ${result.channelSamples.toLocaleString()} channel samples\\n${events.length} automatic handoff(s) · ${result.tracks.length} stable track(s) · ${active.length} active/reacquired\\n${rows.length?rows.join("\\n"):"No automatic handoff met the configured confidence and hysteresis thresholds."}\\nFrame parser registrations: ${collector.snapshot().length}. No protocol parser is bundled; no CRC or FEC success is inferred.`;
+  $("trackingLabOutput").textContent=`DETERMINISTIC MOVING-SIGNAL LAB · ${result.sampleCount.toLocaleString()} RF samples · ${result.channelSamples.toLocaleString()} channel samples\n${events.length} automatic handoff(s) · ${result.tracks.length} stable track(s) · ${active.length} active/reacquired\n${rows.length?rows.join("\n"):"No automatic handoff met the configured confidence and hysteresis thresholds."}\nFrame parser registrations: ${collector.snapshot().length}. No protocol parser is bundled; no CRC or FEC success is inferred.`;
  }catch(error){$("trackingLabOutput").textContent=`TRACKING LAB ERROR · ${error.message}`;}
 });
 $("streamStart").addEventListener("click", () => { void startSelectedStream(); });

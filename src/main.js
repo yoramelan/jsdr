@@ -16,12 +16,12 @@ function draw(result) {
   ctx.clearRect(0, 0, width, height);
   ctx.strokeStyle = "#26364d"; ctx.lineWidth = 1;
   for (let n=1;n<5;n++){const y=n*height/5;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke();}
-  const values=result.powerDb, min=-100, max=0;
+  const values=result.powerDb, min=-120, max=6;
   ctx.strokeStyle="#70d6c4";ctx.lineWidth=2;ctx.beginPath();
   values.forEach((v,n)=>{const x=n/(values.length-1)*width,y=height-(Math.max(min,Math.min(max,v))-min)/(max-min)*height;n?ctx.lineTo(x,y):ctx.moveTo(x,y);});
   ctx.stroke();
   const peakIndex=values.indexOf(Math.max(...values));
-  $("peak").textContent = `Peak: ${(result.frequencies[peakIndex]/1000).toFixed(2)} kHz`;
+  $("peak").textContent = `Peak: ${(result.frequencies[peakIndex]/1000).toFixed(2)} kHz · ${values[peakIndex].toFixed(1)} dBFS`;
 }
 function showIq(iq, source) {
   state.iq=iq;state.source=source;

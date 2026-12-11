@@ -1,4 +1,5 @@
 import { createSignal } from "./signal-model.js";
+import { fft } from "./dsp.js";
 import { analyzeSignal } from "./uase.js";
 import { FrequencyCorrector, ComplexMatchedFilter, GardnerTimingRecovery, designRootRaisedCosine } from "./channelizer.js";
 import { ComplexEmissionSeparator } from "./channel-separator.js";
@@ -7,6 +8,31 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const binCenter=(k,m,fs)=>(k<=m/2?k:k-m)*fs/m;
 const wrapFrequency=(hz,fs)=>((hz+fs/2)%fs+fs)%fs-fs/2;
 function checkIq(i,q){if(!i||!q||i.length!==q.length)throw new RangeError("Channel I/Q lengths must match");for(let n=0;n<i.length;n++)if(!Number.isFinite(i[n])||!Number.isFinite(q[n]))throw new RangeError("Channel samples must be finite");}
+
+function median(values){if(!values.length)return 0;const a=values.slice().sort((x,y)=>x-y);return a[a.length>>1];}
+/** Multi-peak detector for narrow emissions that a thresholded spectrum grouping can merge. */
+export function detectIndependentEmissionPeaks(i,q,sampleRate,{fftSize=512,minPeakSnrDb=12,maxEmissions=8,minSeparationBins=6}={}){
+ checkIq(i,q);if(!Number.isFinite(sampleRate)||sampleRate<=0)throw new RangeError("sampleRate must be positive");
+ let n=1;while(n*2<=Math.min(i.length,fftSize))n*=2;if(n<64)return [];
+ const re=new Float64Array(n),im=new Float64Array(n);
+ for(let k=0;k<n;k++){const w=.5-.5*Math.cos(2*Math.PI*k/(n-1));re[k]=i[k]*w;im[k]=q[k]*w;}
+ const transformed=fft(re,im),power=Array.from({length:n},(_,k)=>transformed.real[k]**2+transformed.imag[k]**2);
+ const candidates=[];
+ for(let k=3;k<n-3;k++){
+  if(power[k]<power[k-1]||power[k]<=power[k+1])continue;
+  const local=[];for(let d=4;d<=14;d++){local.push(power[(k-d+n)%n],power[(k+d)%n]);}
+  const floor=Math.max(median(local),1e-24),snrDb=10*Math.log10(Math.max(power[k],1e-24)/floor);
+  if(snrDb<minPeakSnrDb)continue;
+  const a=Math.log(Math.max(power[k-1],1e-24)),b=Math.log(Math.max(power[k],1e-24)),c=Math.log(Math.max(power[k+1],1e-24));
+  const delta=clamp(.5*(a-c)/(a-2*b+c||1),-.5,.5),signed=k<=n/2?k:k-n;
+  let left=k,right=k;while(left>1&&power[left-1]>=power[k]*.25&&k-left<24)left--;while(right<n-2&&power[right+1]>=power[k]*.25&&right-k<24)right++;
+  candidates.push({centerOffsetHz:(signed+delta)*sampleRate/n,bandwidthHz:Math.max(2,signed===k?right-left+1:right-left+1)*sampleRate/n,
+   snrDb,confidence:clamp(1-Math.exp(-snrDb/20),0,.999),peakPower:power[k],bin:k});
+ }
+ candidates.sort((a,b)=>b.peakPower-a.peakPower);const selected=[];
+ for(const item of candidates){if(selected.every(x=>Math.min(Math.abs(x.bin-item.bin),n-Math.abs(x.bin-item.bin))>=minSeparationBins))selected.push(item);if(selected.length>=maxEmissions)break;}
+ return selected.sort((a,b)=>a.centerOffsetHz-b.centerOffsetHz).map((x,index)=>({...x,id:"spectral-peak-"+(index+1),kind:"narrowband-peak"}));
+}
 
 /** Fixed-capacity complex IQ history; snapshots are chronological copies. */
 export class BoundedIqWindow{
@@ -42,7 +68,7 @@ export class PersistentChannelAnalyzer{
  _history(values,head,count){const out=[];for(let n=0;n<count;n++)out.push(values[(head-count+n+this.historyLength)%this.historyLength]);return out;}
  _newTrack(ch,center,confidence,snrDb){const track={id:`aurora-track-${this.nextTrack++}`,channelIndex:ch.channelIndex,absoluteCenterOffsetHz:center,confidence,snrDb,state:"acquiring",
   missCount:0,reacquireHits:1,lastSeenSample:this.totalInputSamples,lastCenterSample:this.totalInputSamples,frequencyRateHzPerSample:0,frequencyCorrectionHz:ch.corrector.offsetHz,carrierPhase:ch.corrector.phase,
-  confidenceHistory:new Float64Array(this.historyLength),historyHead:0,historyCount:0,synchronization:{carrierLocked:false,timingLocked:false,state:"unlocked"},
+  confidenceHistory:new Float64Array(this.historyLength),historyHead:0,historyCount:0,synchronization:{carrierLocked:false,timingLocked:false,state:"unlocked"},matchedFilter:ch.matchedFilter,timingLoop:ch.timingLoop,timingSymbols:ch.timingSymbols,
   separatedWindow:new BoundedIqWindow(this.windowSize),separator:null,lastEmissionAnalysis:null,separation:{state:"pending",samples:0,delaySamples:0}};
   this.tracks.set(track.id,track);ch.trackIds.add(track.id);ch.trackId=track.id;ch.lastTrackId=track.id;return track;}
  _absoluteCenter(ch,emission){
@@ -93,7 +119,8 @@ export class PersistentChannelAnalyzer{
   const raw=ch.window.snapshot();if(raw.i.length<this.fftSize)return null;
   const signal=createSignal({i:raw.i,q:raw.q,sampleRate:this.channelSampleRate,source:"persistent-pfb-channel",metadata:{channelIndex:ch.channelIndex,channelizer:"polyphase-fft",rolling:true}});
   const analysis=analyzeSignal(signal,{registry:this.registry,fftSize:this.fftSize,classificationThreshold:this.classificationThreshold});
-  const emissions=analysis.detection.signals.slice(0,this.maxEmissionsPerChannel);
+  const peakEmissions=detectIndependentEmissionPeaks(raw.i,raw.q,this.channelSampleRate,{fftSize:this.fftSize,maxEmissions:this.maxEmissionsPerChannel});
+  const emissions=peakEmissions.length>1?peakEmissions:analysis.detection.signals.slice(0,this.maxEmissionsPerChannel);
   const detected=emissions.length>0,confidence=detected?clamp(Math.max(...emissions.map(e=>e.confidence??0)),0,1):0;
   ch.lastAnalysis=analysis;this.analysisCount++;this._pushHistory(ch,confidence);
   const used=new Set(),results=[],separatedStreams=[];
@@ -166,6 +193,7 @@ export class PersistentChannelAnalyzer{
   if(!Number.isFinite(symbolRateHz)||symbolRateHz<=0||symbolRateHz>=this.channelSampleRate/2)throw new RangeError("Symbol rate must be positive and below half the channel sample rate");
   const sps=this.channelSampleRate/symbolRateHz;if(sps<=2)throw new RangeError("Gardner timing recovery requires >2 samples per symbol");
   if(!ch.timingLoop||Math.abs(ch.timingLoop.nominal-sps)>.1*sps){ch.matchedFilter=new ComplexMatchedFilter(designRootRaisedCosine(sps,{rolloff}));ch.timingLoop=new GardnerTimingRecovery(sps,{proportionalGain,integralGain});ch.timingSymbols=0;}
+  for(const id of ch.trackIds){const track=this.tracks.get(id);if(track){track.matchedFilter=ch.matchedFilter;track.timingLoop=ch.timingLoop;track.timingSymbols=ch.timingSymbols;}}
   return {channelIndex,symbolRateHz,samplesPerSymbol:sps,enabled:true};
  }
  handoffTrack(trackId,targetChannelIndex,{absoluteCenterOffsetHz=null,reason="manual"}={}){
@@ -175,7 +203,7 @@ export class PersistentChannelAnalyzer{
   const source=this.channels.get(track.channelIndex),distance=Math.min((targetChannelIndex-track.channelIndex+this.numChannels)%this.numChannels,(track.channelIndex-targetChannelIndex+this.numChannels)%this.numChannels);
   if(distance!==1)throw new RangeError("Signal handoff is restricted to adjacent PFB bins");
   const sourceCarrierPhase=source?.corrector.phase??target.corrector.phase;
-  if(source){const sourceCenter=binCenter(source.channelIndex,this.numChannels,this.sampleRate),targetCenter=binCenter(targetChannelIndex,this.numChannels,this.sampleRate),offsetShift=sourceCenter-targetCenter;target.corrector.phase=sourceCarrierPhase;target.corrector.setOffset(wrapFrequency(source.corrector.offsetHz+offsetShift,this.channelSampleRate));target.frequencyEstimateHz=wrapFrequency(source.frequencyEstimateHz+offsetShift,this.channelSampleRate);target.synchronization={...source.synchronization};target.matchedFilter=source.matchedFilter;target.timingLoop=source.timingLoop;target.timingSymbols=source.timingSymbols;source.matchedFilter=null;source.timingLoop=null;source.timingSymbols=0;source.trackIds.delete(track.id);source.lastTrackId=track.id;if(source.trackId===track.id)source.trackId=[...source.trackIds][0]??null;source.state=source.trackIds.size?"tracking":"handoff";}
+  if(source){const sourceCenter=binCenter(source.channelIndex,this.numChannels,this.sampleRate),targetCenter=binCenter(targetChannelIndex,this.numChannels,this.sampleRate),offsetShift=sourceCenter-targetCenter;target.corrector.phase=sourceCarrierPhase;target.corrector.setOffset(wrapFrequency(source.corrector.offsetHz+offsetShift,this.channelSampleRate));target.frequencyEstimateHz=wrapFrequency(source.frequencyEstimateHz+offsetShift,this.channelSampleRate);target.synchronization={...source.synchronization};target.matchedFilter=track.matchedFilter??source.matchedFilter??target.matchedFilter;target.timingLoop=track.timingLoop??source.timingLoop??target.timingLoop;target.timingSymbols=track.timingSymbols??source.timingSymbols??target.timingSymbols;source.matchedFilter=null;source.timingLoop=null;source.timingSymbols=0;source.trackIds.delete(track.id);source.lastTrackId=track.id;if(source.trackId===track.id)source.trackId=[...source.trackIds][0]??null;source.state=source.trackIds.size?"tracking":"handoff";}
   target.trackIds.add(track.id);target.trackId=track.id;target.lastTrackId=track.id;target.state="reacquiring";target.hitCount=0;target.missCount=0;
   track.channelIndex=targetChannelIndex;track.state="reacquiring";track.reacquireHits=0;
   if(Number.isFinite(absoluteCenterOffsetHz))track.absoluteCenterOffsetHz=absoluteCenterOffsetHz;
@@ -183,7 +211,7 @@ export class PersistentChannelAnalyzer{
   const event={trackId:track.id,fromChannel:source?.channelIndex??null,toChannel:targetChannelIndex,reason,sampleIndex:this.totalInputSamples,
    absoluteCenterOffsetHz:Number.isFinite(absoluteCenterOffsetHz)?absoluteCenterOffsetHz:track.absoluteCenterOffsetHz,
    sourceCarrierPhase,carrierPhase:target.corrector.phase,phaseContinuityErrorRad:Math.atan2(Math.sin(target.corrector.phase-sourceCarrierPhase),Math.cos(target.corrector.phase-sourceCarrierPhase)),
-   timingRetained:Boolean(target.timingLoop),timingState:target.timingLoop?{estimatedSamplesPerSymbol:target.timingLoop.omega,clockOffsetPpm:target.timingLoop.clockOffsetPpm,recoveredSymbols:target.timingSymbols}:null,
+   timingRetained:Boolean(track.timingLoop??target.timingLoop),timingState:(track.timingLoop??target.timingLoop)?{estimatedSamplesPerSymbol:(track.timingLoop??target.timingLoop).omega,clockOffsetPpm:(track.timingLoop??target.timingLoop).clockOffsetPpm,recoveredSymbols:track.timingSymbols??target.timingSymbols}:null,
    synchronizationState:target.synchronization.state};
   this.handoffEvents.push(event);if(this.handoffEvents.length>this.maxHandoffEvents)this.handoffEvents.shift();
   return {...event,state:track.state};

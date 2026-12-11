@@ -27,3 +27,14 @@ test("PFB prototype response calibration reports passband gain, phase and group 
  assert.ok(center.gain>.99&&center.gain<1.01);assert.equal(center.groupDelaySamples,(taps.length-1)/2);
  assert.ok(edge.gain>stop.gain);assert.ok(Number.isFinite(edge.phaseRad));assert.ok(Number.isFinite(stop.gainDb));
 });
+
+test("per-emission separator reset clears NCO phase and FIR history",()=>{
+ const fs=1024,signal=mix(fs,256,[{frequencyHz:90,amplitude:.8,phase:.3}]);
+ const branch=new ComplexEmissionSeparator(fs,{centerOffsetHz:90,bandwidthHz:40});
+ branch.process(signal.i,signal.q);assert.ok(branch.totalSamples>0);assert.notEqual(branch.phase,0);
+ branch.reset();assert.equal(branch.totalSamples,0);assert.equal(branch.phase,0);assert.equal(branch.head,0);
+ assert.ok(branch.historyI.every(v=>v===0)&&branch.historyQ.every(v=>v===0));
+ const fresh=new ComplexEmissionSeparator(fs,{centerOffsetHz:90,bandwidthHz:40});
+ const a=branch.process(signal.i,signal.q),b=fresh.process(signal.i,signal.q);
+ for(let n=0;n<a.i.length;n++){assert.ok(Math.abs(a.i[n]-b.i[n])<1e-12);assert.ok(Math.abs(a.q[n]-b.q[n])<1e-12);}
+});

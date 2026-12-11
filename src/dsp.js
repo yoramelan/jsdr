@@ -11,8 +11,9 @@ function validateVector(values, name) {
   }
 }
 
-export function fft(realInput, imagInput = new Float64Array(realInput.length)) {
+export function fft(realInput, imagInput) {
   validateVector(realInput, "Real input");
+  if (imagInput === undefined) imagInput = new Float64Array(realInput.length);
   validateVector(imagInput, "Imaginary input");
   const n = realInput.length;
   if (!isPowerOfTwo(n)) throw new RangeError("FFT length must be a positive power of two");

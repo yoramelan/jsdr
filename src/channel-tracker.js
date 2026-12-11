@@ -1,6 +1,7 @@
 import { createSignal } from "./signal-model.js";
 import { analyzeSignal } from "./uase.js";
 import { FrequencyCorrector, ComplexMatchedFilter, GardnerTimingRecovery, designRootRaisedCosine } from "./channelizer.js";
+import { verifyFrameIntegrity } from "./frame-integrity.js";
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const binCenter=(k,m,fs)=>(k<=m/2?k:k-m)*fs/m;
@@ -22,18 +23,20 @@ export class BoundedIqWindow{
  */
 export class PersistentChannelAnalyzer{
  constructor(sampleRate,{numChannels=8,windowSize=4096,analysisHop=1024,fftSize=512,historyLength=32,lossAfter=3,reacquireAfter=2,
-  registry=null,classificationThreshold=.65,frequencyUpdate=.2,timingRecovery=true,rolloff=.35,maxTracks=64}={}){
+  registry=null,classificationThreshold=.65,frequencyUpdate=.2,timingRecovery=true,rolloff=.35,maxTracks=64,
+  handoffAfter=2,handoffMarginDb=1.5,maxHandoffEvents=128,frameCollector=null}={}){
   if(!Number.isFinite(sampleRate)||sampleRate<=0||!Number.isSafeInteger(numChannels)||numChannels<4||(numChannels&(numChannels-1))!==0)throw new RangeError("Invalid sample rate or channel count");
   if(!Number.isSafeInteger(windowSize)||windowSize<fftSize||!Number.isSafeInteger(fftSize)||fftSize<64||(fftSize&(fftSize-1))!==0||!Number.isSafeInteger(analysisHop)||analysisHop<1)throw new RangeError("Invalid rolling analysis dimensions");
-  if(!Number.isSafeInteger(historyLength)||historyLength<1||!Number.isSafeInteger(lossAfter)||lossAfter<1||!Number.isSafeInteger(reacquireAfter)||reacquireAfter<1||!Number.isSafeInteger(maxTracks)||maxTracks<1)throw new RangeError("Invalid tracking limits");
+  if(!Number.isSafeInteger(historyLength)||historyLength<1||!Number.isSafeInteger(lossAfter)||lossAfter<1||!Number.isSafeInteger(reacquireAfter)||reacquireAfter<1||!Number.isSafeInteger(maxTracks)||maxTracks<1||!Number.isSafeInteger(handoffAfter)||handoffAfter<1||!Number.isSafeInteger(maxHandoffEvents)||maxHandoffEvents<1||!Number.isFinite(handoffMarginDb)||handoffMarginDb<0)throw new RangeError("Invalid tracking limits");
   this.sampleRate=sampleRate;this.numChannels=numChannels;this.channelSampleRate=sampleRate/numChannels;this.windowSize=windowSize;this.analysisHop=analysisHop;this.fftSize=fftSize;
   this.historyLength=historyLength;this.lossAfter=lossAfter;this.reacquireAfter=reacquireAfter;this.registry=registry;this.classificationThreshold=classificationThreshold;
   this.frequencyUpdate=clamp(frequencyUpdate,0,1);this.timingRecoveryEnabled=timingRecovery;this.rolloff=rolloff;this.maxTracks=maxTracks;
+  this.handoffAfter=handoffAfter;this.handoffMarginDb=handoffMarginDb;this.maxHandoffEvents=maxHandoffEvents;this.handoffEvents=[];this.frameCollector=frameCollector;
   this.channels=new Map();this.tracks=new Map();this.nextTrack=1;this.analysisCount=0;this.totalInputSamples=0;this.totalChannelSamples=0;
   for(let k=0;k<numChannels;k++)this.channels.set(k,this._newChannel(k));
  }
  _newChannel(k){return {channelIndex:k,window:new BoundedIqWindow(this.windowSize),corrector:new FrequencyCorrector(this.channelSampleRate,0),samplesSinceAnalysis:0,
-  trackId:null,lastTrackId:null,hitCount:0,missCount:0,state:"searching",lastAnalysis:null,confidenceHistory:new Float64Array(this.historyLength),historyHead:0,historyCount:0,
+  trackId:null,lastTrackId:null,hitCount:0,missCount:0,pendingHandoffTrackId:null,pendingHandoffHits:0,state:"searching",lastAnalysis:null,confidenceHistory:new Float64Array(this.historyLength),historyHead:0,historyCount:0,
   synchronization:{carrierLocked:false,timingLocked:false,state:"unlocked",holdover:0},matchedFilter:null,timingLoop:null,timingSymbols:0,frequencyEstimateHz:0};}
  _pushHistory(ch,v){ch.confidenceHistory[ch.historyHead]=v;ch.historyHead=(ch.historyHead+1)%this.historyLength;ch.historyCount=Math.min(this.historyLength,ch.historyCount+1);}
  _history(values,head,count){const out=[];for(let n=0;n<count;n++)out.push(values[(head-count+n+this.historyLength)%this.historyLength]);return out;}
@@ -55,8 +58,14 @@ export class PersistentChannelAnalyzer{
   }
   if(track&&track.channelIndex!==ch.channelIndex){
    const old=this.channels.get(track.channelIndex);
-   if(old&&(old.missCount>0||snrDb>=(track.snrDb??-Infinity)+3)){
-    this.handoffTrack(track.id,ch.channelIndex,{absoluteCenterOffsetHz:center});
+   if(old){
+    const sourceLost=old.missCount>=this.handoffAfter||old.state==="lost";
+    const targetClearlyStronger=snrDb>=(track.snrDb??-Infinity)+this.handoffMarginDb;
+    if(!sourceLost&&!targetClearlyStronger){ch.pendingHandoffTrackId=track.id;ch.pendingHandoffHits=0;return null;}
+    if(ch.pendingHandoffTrackId===track.id)ch.pendingHandoffHits++;else{ch.pendingHandoffTrackId=track.id;ch.pendingHandoffHits=1;}
+    if(ch.pendingHandoffHits<this.handoffAfter)return null;
+    this.handoffTrack(track.id,ch.channelIndex,{absoluteCenterOffsetHz:center,reason:"automatic"});
+    ch.pendingHandoffTrackId=null;ch.pendingHandoffHits=0;
    }else return null;
   }
   if(track)return track;
@@ -112,7 +121,7 @@ export class PersistentChannelAnalyzer{
   if(!ch.timingLoop||Math.abs(ch.timingLoop.nominal-sps)>.1*sps){ch.matchedFilter=new ComplexMatchedFilter(designRootRaisedCosine(sps,{rolloff}));ch.timingLoop=new GardnerTimingRecovery(sps,{proportionalGain,integralGain});ch.timingSymbols=0;}
   return {channelIndex,symbolRateHz,samplesPerSymbol:sps,enabled:true};
  }
- handoffTrack(trackId,targetChannelIndex,{absoluteCenterOffsetHz=null}={}){
+ handoffTrack(trackId,targetChannelIndex,{absoluteCenterOffsetHz=null,reason="manual"}={}){
   const track=this.tracks.get(trackId),target=this.channels.get(targetChannelIndex);
   if(!track||!target)throw new RangeError("Unknown track or target channel");
   if(target.trackId&&target.trackId!==trackId&&this.tracks.get(target.trackId)?.state!=="lost")throw new Error("Target channel already owns an active track");
@@ -123,14 +132,20 @@ export class PersistentChannelAnalyzer{
   track.channelIndex=targetChannelIndex;track.state="reacquiring";track.reacquireHits=0;
   if(Number.isFinite(absoluteCenterOffsetHz))track.absoluteCenterOffsetHz=absoluteCenterOffsetHz;
   track.carrierPhase=target.corrector.phase;track.frequencyCorrectionHz=target.corrector.offsetHz;track.synchronization={...target.synchronization};
-  return {trackId:track.id,fromChannel:source?.channelIndex??null,toChannel:targetChannelIndex,state:track.state,carrierPhase:target.corrector.phase};
+  const event={trackId:track.id,fromChannel:source?.channelIndex??null,toChannel:targetChannelIndex,reason,sampleIndex:this.totalInputSamples,
+   absoluteCenterOffsetHz:Number.isFinite(absoluteCenterOffsetHz)?absoluteCenterOffsetHz:track.absoluteCenterOffsetHz,
+   carrierPhase:target.corrector.phase,timingRetained:Boolean(target.timingLoop),synchronizationState:target.synchronization.state};
+  this.handoffEvents.push(event);if(this.handoffEvents.length>this.maxHandoffEvents)this.handoffEvents.shift();
+  return {...event,state:track.state};
  }
  push(channelFrames,{inputSamples=0}={}){
   if(!Array.isArray(channelFrames))throw new TypeError("channelFrames must be an array");if(!Number.isSafeInteger(inputSamples)||inputSamples<0)throw new RangeError("inputSamples must be non-negative");
-  this.totalInputSamples+=inputSamples;const updates=[];
+  this.totalInputSamples+=inputSamples;const updates=[],frameReports=[];
   for(const frame of channelFrames){const ch=this.channels.get(frame.channelIndex);if(!ch)continue;
    if(frame.sampleRate!==undefined&&Math.abs(frame.sampleRate-this.channelSampleRate)>1e-8)throw new RangeError("Channel sample rate mismatch");
-   checkIq(frame.i,frame.q);let pos=0;
+   checkIq(frame.i,frame.q);
+   if(this.frameCollector){const collected=this.frameCollector.push(frame.channelIndex,{i:frame.i,q:frame.q,sampleRate:frame.sampleRate??this.channelSampleRate});frameReports.push(...collected);}
+   let pos=0;
    while(pos<frame.i.length){
     const take=Math.min(frame.i.length-pos,this.analysisHop-ch.samplesSinceAnalysis),end=pos+take;
     const corrected=ch.corrector.process(frame.i.subarray(pos,end),frame.q.subarray(pos,end));
@@ -141,7 +156,7 @@ export class PersistentChannelAnalyzer{
    }
   }
   return {updates,channels:this.snapshot(),tracks:this.trackSnapshot(),totalInputSamples:this.totalInputSamples,totalChannelSamples:this.totalChannelSamples,
-   analysisCount:this.analysisCount,bufferedSamples:[...this.channels.values()].reduce((n,ch)=>n+ch.window.count,0),bufferCapacity:this.numChannels*this.windowSize,trackCount:this.tracks.size};
+   analysisCount:this.analysisCount,handoffEvents:this.handoffEvents.slice(),frameReports,frameIntegrity:this.frameCollector?.snapshot?.()??null,bufferedSamples:[...this.channels.values()].reduce((n,ch)=>n+ch.window.count,0),bufferCapacity:this.numChannels*this.windowSize,trackCount:this.tracks.size};
  }
  snapshot(){return [...this.channels.values()].map(ch=>({channelIndex:ch.channelIndex,trackId:ch.trackId??ch.lastTrackId,state:ch.state,bufferedSamples:ch.window.count,bufferCapacity:ch.window.capacity,
   confidenceHistory:this._history(ch.confidenceHistory,ch.historyHead,ch.historyCount),frequencyCorrectionHz:ch.corrector.offsetHz,carrierPhase:ch.corrector.phase,
@@ -150,5 +165,5 @@ export class PersistentChannelAnalyzer{
   confidenceHistory:this._history(t.confidenceHistory,t.historyHead,t.historyCount),frequencyCorrectionHz:t.frequencyCorrectionHz,carrierPhase:t.carrierPhase,synchronization:{...t.synchronization}}));}
  reset(){for(const ch of this.channels.values()){ch.window.reset();ch.corrector.reset();ch.samplesSinceAnalysis=0;ch.trackId=ch.lastTrackId=null;ch.hitCount=ch.missCount=0;ch.state="searching";ch.lastAnalysis=null;
   ch.confidenceHistory.fill(0);ch.historyHead=ch.historyCount=0;ch.synchronization={carrierLocked:false,timingLocked:false,state:"unlocked",holdover:0};ch.matchedFilter?.reset();ch.timingLoop?.reset();ch.matchedFilter=ch.timingLoop=null;ch.timingSymbols=0;ch.frequencyEstimateHz=0;}
-  this.tracks.clear();this.nextTrack=1;this.analysisCount=0;this.totalInputSamples=this.totalChannelSamples=0;}
+  this.tracks.clear();this.handoffEvents.length=0;this.frameCollector?.reset?.();for(const ch of this.channels.values()){ch.pendingHandoffTrackId=null;ch.pendingHandoffHits=0;}this.nextTrack=1;this.analysisCount=0;this.totalInputSamples=this.totalChannelSamples=0;}
 }

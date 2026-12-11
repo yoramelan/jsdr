@@ -196,7 +196,8 @@ export class GardnerTimingRecovery{
   const oi=[],oq=[],errors=[];
   while(this.nextTime+this.omega+1<this.count){
    const early=this._sample(this.nextTime),middle=this._sample(this.nextTime+this.omega/2),late=this._sample(this.nextTime+this.omega);
-   const rawError=(early[0]-late[0])*middle[0]+(early[1]-late[1])*middle[1];\n   const error=clamp(rawError/(middle[0]*middle[0]+middle[1]*middle[1]+1e-12),-1,1);
+   const rawError=(early[0]-late[0])*middle[0]+(early[1]-late[1])*middle[1];
+   const error=clamp(rawError/(middle[0]*middle[0]+middle[1]*middle[1]+1e-12),-1,1);
    oi.push(middle[0]);oq.push(middle[1]);errors.push(error);
    this.omega=clamp(this.omega+this.ki*error,this.nominal*.9,this.nominal*1.1);
    this.nextTime+=this.omega+this.kp*error;

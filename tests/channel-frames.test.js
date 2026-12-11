@@ -36,3 +36,10 @@ test("persistent analyzer forwards real channel blocks to registered parser and 
  assert.equal(report.frameReports.length,1);assert.equal(report.frameReports[0].state,"verified");
  assert.equal(report.frameIntegrity[0].channelIndex,3);assert.equal(report.frameIntegrity[0].verified,1);
 });
+test("demodulated-bit parser registration is isolated from raw IQ channel blocks",()=>{
+ const collector=new ChannelFrameCollector({maxChannels:4});
+ collector.registerParser(2,({bits})=>bits.length?[{bytes:payload,expectedCrc:crc16CcittFalse(payload)}]:[],{id:"bit-parser",inputType:"demodulated-bits"});
+ assert.deepEqual(collector.push(2,{i:new Float64Array(64),q:new Float64Array(64)}),[]);
+ const reports=collector.pushBits(2,Uint8Array.of(1,0,1));
+ assert.equal(reports[0].state,"verified");assert.equal(collector.snapshot()[0].parserInputType,"demodulated-bits");
+});

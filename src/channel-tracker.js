@@ -55,9 +55,7 @@ export class PersistentChannelAnalyzer{
   if(track&&track.channelIndex!==ch.channelIndex){
    const old=this.channels.get(track.channelIndex);
    if(old&&(old.missCount>0||snrDb>=(track.snrDb??-Infinity)+3)){
-    ch.corrector.phase=old.corrector.phase;ch.corrector.setOffset(old.corrector.offsetHz);
-    old.lastTrackId=track.id;old.trackId=null;old.state="handoff";track.channelIndex=ch.channelIndex;track.state="reacquiring";track.reacquireHits=0;
-    ch.trackId=track.id;ch.lastTrackId=track.id;
+    this.handoffTrack(track.id,ch.channelIndex,{absoluteCenterOffsetHz:center});
    }else return null;
   }
   if(track)return track;
@@ -118,7 +116,7 @@ export class PersistentChannelAnalyzer{
   if(!track||!target)throw new RangeError("Unknown track or target channel");
   const source=this.channels.get(track.channelIndex),distance=Math.min((targetChannelIndex-track.channelIndex+this.numChannels)%this.numChannels,(track.channelIndex-targetChannelIndex+this.numChannels)%this.numChannels);
   if(distance!==1)throw new RangeError("Signal handoff is restricted to adjacent PFB bins");
-  if(source){target.corrector.phase=source.corrector.phase;target.corrector.setOffset(source.corrector.offsetHz);target.synchronization={...source.synchronization};source.lastTrackId=track.id;source.trackId=null;source.state="handoff";}
+  if(source){target.corrector.phase=source.corrector.phase;target.corrector.setOffset(source.corrector.offsetHz);target.frequencyEstimateHz=source.frequencyEstimateHz;target.synchronization={...source.synchronization};target.matchedFilter=source.matchedFilter;target.timingLoop=source.timingLoop;target.timingSymbols=source.timingSymbols;source.matchedFilter=null;source.timingLoop=null;source.timingSymbols=0;source.lastTrackId=track.id;source.trackId=null;source.state="handoff";}
   target.trackId=track.id;target.lastTrackId=track.id;target.state="reacquiring";target.hitCount=0;target.missCount=0;
   track.channelIndex=targetChannelIndex;track.state="reacquiring";track.reacquireHits=0;
   if(Number.isFinite(absoluteCenterOffsetHz))track.absoluteCenterOffsetHz=absoluteCenterOffsetHz;

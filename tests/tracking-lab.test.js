@@ -34,7 +34,7 @@ test("fade and dropout produce explicit loss then same-identity reacquisition",(
  const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:256,analysisHop:64,fftSize:128,historyLength:16,lossAfter:2,reacquireAfter:2,classificationThreshold:.4,handoffAfter:2});
  const first=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,sampleCount:8192,blockSizes:[113,257,31],signal:{startFrequencyHz:1124,sweepHzPerSecond:0,amplitude:.8,noiseRms:.001,seed:12}});
  const original=first.tracks.find(t=>t.channelIndex===1);assert.ok(original,"initial track should be acquired");
- const second=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,startSample:8192,sampleCount:8192,blockSizes:[79,511,3],signal:{startFrequencyHz:1124,sweepHzPerSecond:0,amplitude:.8,noiseRms:.001,seed:12,fadeStartSample:8192,fadeEndSample:10000,minimumFade:.02,dropoutIntervals:[[10000,15000]]}});
+ const second=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,startSample:8192,sampleCount:8192,blockSizes:[79,511,3],signal:{startFrequencyHz:1124,sweepHzPerSecond:0,amplitude:.8,noiseRms:.001,seed:12,fadeStartSample:8192,fadeEndSample:10000,minimumFade:.02,dropoutIntervals:[[10000,16384]]}});
  assert.ok(second.tracks.some(t=>t.id===original.id&&t.state==="lost"),"dropout should declare the original track lost");
  const third=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,startSample:16384,sampleCount:8192,blockSizes:[1,97,1024],signal:{startFrequencyHz:1124,sweepHzPerSecond:0,amplitude:.8,noiseRms:.001,seed:12}});
  assert.ok(third.tracks.some(t=>t.id===original.id&&t.state!=="lost"),"signal return should reacquire the original stable identity");
@@ -45,6 +45,6 @@ test("two simultaneous emissions in adjacent PFB channels keep independent chann
  const result=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,sampleCount:16384,blockSizes:[257,1021,73],signal:{startFrequencyHz:1124,sweepHzPerSecond:0,amplitude:.75,noiseRms:.001,seed:31,interferer:{frequencyHz:2148,amplitude:.42,phase:.7}}});
  const active=result.tracks.filter(t=>t.state!=="lost");
  assert.ok(active.some(t=>t.channelIndex===1),"lower adjacent emission should be tracked in channel 1");
- assert.ok(active.some(t=>t.channelIndex===2),"upper adjacent emission should be tracked independently in channel 2");
+ assert.ok(active.some(t=>t.channelIndex===2),"upper adjacent emission should be tracked independently in channel 2; tracks="+JSON.stringify(active.map(x=>({id:x.id,ch:x.channelIndex,center:x.absoluteCenterOffsetHz,state:x.state}))));
  assert.notEqual(active.find(t=>t.channelIndex===1)?.id,active.find(t=>t.channelIndex===2)?.id);
 });

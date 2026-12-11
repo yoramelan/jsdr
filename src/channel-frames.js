@@ -24,7 +24,8 @@ export class ChannelFrameCollector{
   const parsed=registration.parser({channelIndex,...channelBlock});
   if(parsed===null||parsed===undefined)return [];
   const frames=Array.isArray(parsed)?parsed:[parsed],queue=this.queues.get(channelIndex)??[],counter=this._counter(channelIndex),reports=[];
-  for(const frame of frames){
+  if(frames.length>this.maxFramesPerChannel)counter.dropped+=frames.length-this.maxFramesPerChannel;
+  for(const frame of frames.slice(-this.maxFramesPerChannel)){
    if(!frame||!(frame.bytes instanceof Uint8Array||frame.bytes instanceof ArrayBuffer||ArrayBuffer.isView(frame.bytes)))throw new TypeError("Parser frames must provide byte data");
    const bytes=frame.bytes instanceof Uint8Array?frame.bytes.slice():frame.bytes instanceof ArrayBuffer?new Uint8Array(frame.bytes.slice(0)):new Uint8Array(frame.bytes.buffer.slice(frame.bytes.byteOffset,frame.bytes.byteOffset+frame.bytes.byteLength));
    if(bytes.byteLength>this.maxFrameBytes)throw new RangeError("Parsed frame exceeds maxFrameBytes");

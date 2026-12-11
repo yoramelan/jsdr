@@ -9,18 +9,20 @@ function validateIq(i,q){
  for(let n=0;n<i.length;n++)if(!Number.isFinite(i[n])||!Number.isFinite(q[n]))throw new RangeError(`Non-finite IQ sample at ${n}`);
 }
 function sinc(x){return Math.abs(x)<1e-12?1:Math.sin(Math.PI*x)/(Math.PI*x);}
+function besselI0(x){let sum=1,term=1,y=x*x/4;for(let k=1;k<40;k++){term*=y/(k*k);sum+=term;if(term<sum*1e-16)break;}return sum;}
 
 /** Windowed-sinc low-pass prototype for an M-channel critically sampled PFB. */
-export function designChannelizerPrototype(numChannels,{tapsPerPhase=12,cutoffFraction=.46,window="blackman"}={}){
+export function designChannelizerPrototype(numChannels,{tapsPerPhase=16,cutoffFraction=.49,window="kaiser",kaiserBeta=8.6}={}){
  if(!isPowerOfTwo(numChannels)||numChannels<4)throw new RangeError("numChannels must be a power of two >= 4");
  if(!Number.isSafeInteger(tapsPerPhase)||tapsPerPhase<4||tapsPerPhase>64)throw new RangeError("tapsPerPhase must be 4..64");
  if(!Number.isFinite(cutoffFraction)||cutoffFraction<=0||cutoffFraction>=.5)throw new RangeError("cutoffFraction must be between 0 and 0.5");
- if(!["hann","blackman"].includes(window))throw new RangeError("Unsupported prototype window");
+ if(!["hann","blackman","kaiser"].includes(window))throw new RangeError("Unsupported prototype window");
+ if(!Number.isFinite(kaiserBeta)||kaiserBeta<0||kaiserBeta>16)throw new RangeError("kaiserBeta must be between 0 and 16");
  const length=numChannels*tapsPerPhase,mid=(length-1)/2,fc=cutoffFraction/numChannels,taps=new Float64Array(length);
  let sum=0;
  for(let n=0;n<length;n++){
   const x=n-mid,r=2*fc*sinc(2*fc*x);
-  const w=window==="hann"?.5-.5*Math.cos(TAU*n/(length-1)):.42-.5*Math.cos(TAU*n/(length-1))+.08*Math.cos(2*TAU*n/(length-1));
+  const z=2*n/(length-1)-1,w=window==="hann"?.5-.5*Math.cos(TAU*n/(length-1)):window==="blackman"?.42-.5*Math.cos(TAU*n/(length-1))+.08*Math.cos(2*TAU*n/(length-1)):besselI0(kaiserBeta*Math.sqrt(Math.max(0,1-z*z)))/besselI0(kaiserBeta);
   taps[n]=r*w;sum+=taps[n];
  }
  for(let n=0;n<length;n++)taps[n]/=sum;

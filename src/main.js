@@ -157,14 +157,15 @@ function renderLiveChannelTracking(){
   const active=tracks.filter(t=>t.state!=="lost");
   const rows=active.map(t=>`#${t.id} · CH ${t.channelIndex} · ${t.state} · ${(t.confidence*100).toFixed(0)}% · ${Number.isFinite(t.snrDb)?t.snrDb.toFixed(1)+" dB":"SNR —"} · ${t.synchronization.state}`);
   const lost=tracks.filter(t=>t.state==="lost").length;
-  $("channelizerOutput").textContent=`LIVE CHANNEL TRACKING · ${tracks.length} track(s) · ${active.length} active/reacquiring · ${lost} lost · ${liveChannelizedSamples.toLocaleString()} channel samples · bounded IQ ${liveChannelAnalyzer.snapshot().reduce((n,ch)=>n+ch.bufferedSamples,0).toLocaleString()}/${8*4096} samples\\n${rows.length?rows.join("\\n"):"No channel has met UASE detection thresholds."}\\nDecoder status is a registry capability only; no protocol frame integrity is asserted.`;
+  $("channelizerOutput").textContent=`LIVE CHANNEL TRACKING · ${tracks.length} track(s) · ${active.length} active/reacquiring · ${lost} lost · ${liveChannelizedSamples.toLocaleString()} channel samples · bounded IQ ${liveChannelAnalyzer.snapshot().reduce((n,ch)=>n+ch.bufferedSamples,0).toLocaleString()}/${8*4096} samples\n${rows.length?rows.join("\n"):"No channel has met UASE detection thresholds."}\nDecoder status is a registry capability only; no protocol frame integrity is asserted.`;
 }
 function drawFrames(frames, kind, sampleRate) {
   const latest = frames.at(-1);
   if (!latest) return;
   draw(latest.spectrum);
   const live = detectSpectrum(latest.spectrum, { thresholdDb: 8, minSnrDb: 6 });
-  if(liveChannelAnalyzer){renderLiveChannelTracking();const active=liveChannelAnalyzer.trackSnapshot().filter(t=>t.state!=="lost");$("signalAssessment").textContent = `LIVE UASE · ${live.signals.length} wideband candidate(s) · ${active.length} tracked channel signal(s) · ${live.noiseFloorDb.toFixed(1)} dB noise floor`;}\n  else $("signalAssessment").textContent = `LIVE SPECTRUM · ${live.signals.length} detected emission(s) · noise floor ${live.noiseFloorDb.toFixed(1)} dB · spectral screening only (IQ required for cyclic analysis and modulation classification)`;
+  if(liveChannelAnalyzer){renderLiveChannelTracking();const active=liveChannelAnalyzer.trackSnapshot().filter(t=>t.state!=="lost");$("signalAssessment").textContent = `LIVE UASE · ${live.signals.length} wideband candidate(s) · ${active.length} tracked channel signal(s) · ${live.noiseFloorDb.toFixed(1)} dB noise floor`;}
+  else $("signalAssessment").textContent = `LIVE SPECTRUM · ${live.signals.length} detected emission(s) · noise floor ${live.noiseFloorDb.toFixed(1)} dB · spectral screening only (IQ required for cyclic analysis and modulation classification)`;
   $("streamPeak").textContent = $("peak").textContent;
   $("sampleInfo").textContent = `${kind} · ${latest.startSample.toLocaleString()} frame start · ${sampleRate.toLocaleString()} samples/s`;
   $("source").textContent = kind;

@@ -7,12 +7,14 @@ import { createSyntheticAdapter, ReceiverManager } from "./receiver.js";
 import { createSignal } from "./signal-model.js";
 import { analyzeSignal, detectSpectrum } from "./uase.js";
 import { analyzeChannelizedCapture, PolyphaseChannelizer, selectChannelCandidates } from "./channelizer.js";
+import { PersistentChannelAnalyzer } from "./channel-tracker.js";
 import { createDefaultDecoderRegistry } from "./builtin-decoders.js";
 
 const $ = id => document.getElementById(id);
 const state = { iq: null, source: "NO SOURCE" };
 let importedIq = null;
 let liveChannelizer = null;
+let liveChannelAnalyzer = null;
 let liveChannelizedSamples = 0;
 const plugins = new PluginManager();
 const receivers = new ReceiverManager();
@@ -135,22 +137,41 @@ async function stopStreaming() {
   activePipeline = null;
 }
 function feedLiveChannelizer(i,q,sampleRate) {
-  if(!liveChannelizer||liveChannelizer.sampleRate!==sampleRate){liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});liveChannelizedSamples=0;}
-  let offset=0;while(offset<i.length){const result=liveChannelizer.push(i.subarray(offset),q.subarray(offset));offset+=result.acceptedSamples;liveChannelizedSamples+=result.channels.reduce((sum,ch)=>sum+ch.i.length,0);if(!result.acceptedSamples)throw new Error("Live channelizer backpressure made no progress");}
+  if(!liveChannelizer||liveChannelizer.sampleRate!==sampleRate){
+    liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});
+    liveChannelAnalyzer=new PersistentChannelAnalyzer(sampleRate,{numChannels:8,windowSize:4096,analysisHop:256,fftSize:256,historyLength:24,registry:decoderRegistry});
+    liveChannelizedSamples=0;
+  }
+  let offset=0;
+  while(offset<i.length){
+    const result=liveChannelizer.push(i.subarray(offset),q.subarray(offset));
+    offset+=result.acceptedSamples;
+    liveChannelizedSamples+=result.channels.reduce((sum,ch)=>sum+ch.i.length,0);
+    liveChannelAnalyzer.push(result.channels,{inputSamples:result.acceptedSamples});
+    if(!result.acceptedSamples)throw new Error("Live channelizer backpressure made no progress");
+  }
+}
+function renderLiveChannelTracking(){
+  if(!liveChannelAnalyzer)return;
+  const tracks=liveChannelAnalyzer.trackSnapshot();
+  const active=tracks.filter(t=>t.state!=="lost");
+  const rows=active.map(t=>`#${t.id} · CH ${t.channelIndex} · ${t.state} · ${(t.confidence*100).toFixed(0)}% · ${Number.isFinite(t.snrDb)?t.snrDb.toFixed(1)+" dB":"SNR —"} · ${t.synchronization.state}`);
+  const lost=tracks.filter(t=>t.state==="lost").length;
+  $("channelizerOutput").textContent=`LIVE CHANNEL TRACKING · ${tracks.length} track(s) · ${active.length} active/reacquiring · ${lost} lost · ${liveChannelizedSamples.toLocaleString()} channel samples · bounded IQ ${liveChannelAnalyzer.snapshot().reduce((n,ch)=>n+ch.bufferedSamples,0).toLocaleString()}/${8*4096} samples\\n${rows.length?rows.join("\\n"):"No channel has met UASE detection thresholds."}\\nDecoder status is a registry capability only; no protocol frame integrity is asserted.`;
 }
 function drawFrames(frames, kind, sampleRate) {
   const latest = frames.at(-1);
   if (!latest) return;
   draw(latest.spectrum);
   const live = detectSpectrum(latest.spectrum, { thresholdDb: 8, minSnrDb: 6 });
-  $("signalAssessment").textContent = `LIVE SPECTRUM · ${live.signals.length} detected emission(s) · noise floor ${live.noiseFloorDb.toFixed(1)} dB · spectral screening only (IQ required for cyclic analysis and modulation classification)`;
+  if(liveChannelAnalyzer){renderLiveChannelTracking();const active=liveChannelAnalyzer.trackSnapshot().filter(t=>t.state!=="lost");$("signalAssessment").textContent = `LIVE UASE · ${live.signals.length} wideband candidate(s) · ${active.length} tracked channel signal(s) · ${live.noiseFloorDb.toFixed(1)} dB noise floor`;}\n  else $("signalAssessment").textContent = `LIVE SPECTRUM · ${live.signals.length} detected emission(s) · noise floor ${live.noiseFloorDb.toFixed(1)} dB · spectral screening only (IQ required for cyclic analysis and modulation classification)`;
   $("streamPeak").textContent = $("peak").textContent;
   $("sampleInfo").textContent = `${kind} · ${latest.startSample.toLocaleString()} frame start · ${sampleRate.toLocaleString()} samples/s`;
   $("source").textContent = kind;
 }
 function resetStreaming() {
   void stopStreaming();
-  streamSession = null; fileSource = null; activePipeline = null; liveChannelizer = null; liveChannelizedSamples = 0;
+  streamSession = null; fileSource = null; activePipeline = null; liveChannelizer = null; liveChannelAnalyzer = null; liveChannelizedSamples = 0;
   $("streamState").textContent = "STOPPED";
   $("streamBuffer").textContent = "0 / 0 samples";
   $("streamAccepted").textContent = $("streamFrames").textContent = $("streamBackpressure").textContent = $("streamBlocks").textContent = "0";
@@ -160,7 +181,7 @@ function resetStreaming() {
 }
 async function startSelectedStream() {
   await stopStreaming();
-  liveChannelizer=null; liveChannelizedSamples=0;
+  liveChannelizer=null; liveChannelAnalyzer=null; liveChannelizedSamples=0;
   const selected = $("inputSource").value;
   try {
     activeKind = selected;

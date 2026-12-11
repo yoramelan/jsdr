@@ -107,3 +107,16 @@ test("per-channel matched filtering and Gardner state can be configured and reta
  monitor.push([{channelIndex:3,sampleRate:1024,i:i.subarray(100),q:q.subarray(100)}]);
  assert.equal(ch.timingLoop,loop);assert.equal(monitor.snapshot().find(x=>x.channelIndex===3).timing.enabled,true);
 });
+
+test("two simultaneous emissions inside one PFB channel receive independent tracks and UASE",()=>{
+ const fs=8192,n=16384,i=new Float64Array(n),q=new Float64Array(n);
+ for(let k=0;k<n;k++){for(const tone of [{f:1080,a:.8,p:.2},{f:1240,a:.48,p:1.1}]){const p=2*Math.PI*tone.f*k/fs+tone.p;i[k]+=tone.a*Math.cos(p);q[k]+=tone.a*Math.sin(p);}i[k]+=(rng(100+k)()-.5)*.001;q[k]+=(rng(200+k)()-.5)*.001;}
+ const bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:128});
+ const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:256,historyLength:8,classificationThreshold:.35,maxEmissionsPerChannel:8});
+ feed(bank,monitor,i,q,[1,31,257,1024,7,4096,113,8192]);
+ const same=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost");
+ assert.ok(same.length>=2,"expected two independently tracked emissions in channel 1: "+JSON.stringify(same.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,snr:t.snrDb,state:t.state}))));
+ assert.ok(same.every(t=>t.separation.state==="separated"&&t.separation.samples>0));
+ assert.ok(same.every(t=>t.modulation&&t.decoder),"each separated track should receive its own UASE result");
+ assert.ok(Math.abs(same[0].absoluteCenterOffsetHz-same[1].absoluteCenterOffsetHz)>100);
+});

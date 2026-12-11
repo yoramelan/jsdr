@@ -75,7 +75,8 @@ $("inspectSignal").addEventListener("click", async () => {
   }
 });
 
-\n$("channelizeSignal").addEventListener("click", () => {
+
+$("channelizeSignal").addEventListener("click", () => {
   if (!state.iq) { $("channelizerOutput").textContent = "Load complex IQ before channelization."; return; }
   try {
     const input=createSignal({...state.iq,source:state.source});

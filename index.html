@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>AURORA / JSDR</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar"><div><p class="eyebrow">JSDR · SIGNAL WORKBENCH</p><h1>AURORA</h1></div><span class="status" id="status">READY · NO RF HARDWARE</span></header>
+  <main>
+    <section class="intro"><h2>IQ analysis foundation</h2><p>Import complex samples or generate a clearly labelled synthetic test signal. Inspect its spectrum and run deterministic diagnostics.</p></section>
+    <section class="panel controls">
+      <div><label for="sampleRate">Sample rate (samples/s)</label><input id="sampleRate" type="number" min="1" value="48000"></div>
+      <div><label for="format">Binary format</label><select id="format"><option value="float32le">Float32 little-endian</option><option value="int16le">Int16 little-endian</option></select></div>
+      <div class="actions"><button id="demo">Generate demo IQ</button><label class="file-button" for="file">Import IQ file</label><input id="file" type="file" accept=".csv,.txt,.iq,.bin,.dat"></div>
+    </section>
+    <section class="panel"><div class="section-head"><div><h2>Spectrum</h2><p id="sampleInfo">No samples loaded.</p></div><span class="pill" id="source">NO SOURCE</span></div><canvas id="spectrum" width="1000" height="320" aria-label="IQ power spectrum"></canvas><div class="legend"><span>Power (dB, normalized)</span><span id="peak">Peak: —</span></div></section>
+    <section class="panel"><div class="section-head"><div><h2>Diagnostics</h2><p>Local deterministic checks; no RF transmission or remote receiver connection.</p></div><button class="secondary" id="runTests">Run self-tests</button></div><ul id="testResults" class="test-list"><li>Tests not yet run.</li></ul></section>
+    <section class="panel"><h2>Legacy receiver references</h2><p>These links are retained for continuity. They are external pages, not connected IQ sources.</p><ul class="links"><li><a href="https://rx-tx.info/map-sdr-points" target="_blank" rel="noopener">RX-TX SDR map</a></li><li><a href="http://94.159.134.215:8073/#freq=14215200,mod=usb,sql=-150" target="_blank" rel="noopener">Legacy receiver 1</a></li><li><a href="http://sm2byc.ddns.net:8073/?" target="_blank" rel="noopener">Legacy receiver 2</a></li></ul></section>
+  </main>
+  <footer>AURORA / JSDR · 0.1.0 · Browser-side IQ analysis foundation</footer>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

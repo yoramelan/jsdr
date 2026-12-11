@@ -112,13 +112,14 @@ export class BrowserAudioInputBridge {
     const samples = new Float32Array(message.buffer);
     if (!samples.length) return;
     this._blocksReceived++;
-    this._acceptedSamples += samples.length;
     if (this.workerBridge) {
-      if (!this.workerBridge.push(samples)) {
+      if (this.workerBridge.push(samples)) this._acceptedSamples += samples.length;
+      else {
         this._droppedSamples += samples.length;
         this.onOverflow?.({ droppedSamples: samples.length, totalDroppedSamples: this._droppedSamples, reason: "worker-queue-full", ...this.snapshot() });
       }
     } else {
+      this._acceptedSamples += samples.length;
       const started = performance.now();
       try {
         const i = Float64Array.from(samples), q = new Float64Array(samples.length);
@@ -138,7 +139,7 @@ export class BrowserAudioInputBridge {
     if (this.running || this._starting) throw new Error("Audio input is already active or starting");
     if (!this.mediaDevices?.getUserMedia) throw new Error("Microphone capture is unavailable in this browser or context");
     if (typeof this.AudioContextClass !== "function") throw new Error("Web Audio API is unavailable");
-    this._starting = true; const generation = ++this._generation;
+    this._starting = true; this._fallback = false; const generation = ++this._generation;
     this.onFrames = typeof onFrames === "function" ? onFrames : () => {};
     this.onError = typeof onError === "function" ? onError : () => {};
     this.onOverflow = typeof onOverflow === "function" ? onOverflow : () => {};

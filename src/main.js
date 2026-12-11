@@ -8,6 +8,8 @@ import { createSignal } from "./signal-model.js";
 import { analyzeSignal, detectSpectrum } from "./uase.js";
 import { analyzeChannelizedCapture, PolyphaseChannelizer, selectChannelCandidates } from "./channelizer.js";
 import { PersistentChannelAnalyzer } from "./channel-tracker.js";
+import { ChannelFrameCollector } from "./channel-frames.js";
+import { runMovingSignalBlocks } from "./tracking-lab.js";
 import { createDefaultDecoderRegistry } from "./builtin-decoders.js";
 
 const $ = id => document.getElementById(id);
@@ -16,6 +18,7 @@ let importedIq = null;
 let liveChannelizer = null;
 let liveChannelAnalyzer = null;
 let liveChannelizedSamples = 0;
+let liveFrameCollector = null;
 const plugins = new PluginManager();
 const receivers = new ReceiverManager();
 const decoderRegistry = createDefaultDecoderRegistry();
@@ -139,7 +142,8 @@ async function stopStreaming() {
 function feedLiveChannelizer(i,q,sampleRate) {
   if(!liveChannelizer||liveChannelizer.sampleRate!==sampleRate){
     liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});
-    liveChannelAnalyzer=new PersistentChannelAnalyzer(sampleRate,{numChannels:8,windowSize:4096,analysisHop:256,fftSize:256,historyLength:24,registry:decoderRegistry});
+    liveFrameCollector=new ChannelFrameCollector({maxChannels:8,maxFramesPerChannel:32,maxFrameBytes:4096});
+    liveChannelAnalyzer=new PersistentChannelAnalyzer(sampleRate,{numChannels:8,windowSize:4096,analysisHop:256,fftSize:256,historyLength:24,registry:decoderRegistry,frameCollector:liveFrameCollector});
     liveChannelizedSamples=0;
   }
   let offset=0;
@@ -172,7 +176,7 @@ function drawFrames(frames, kind, sampleRate) {
 }
 function resetStreaming() {
   void stopStreaming();
-  streamSession = null; fileSource = null; activePipeline = null; liveChannelizer = null; liveChannelAnalyzer = null; liveChannelizedSamples = 0;
+  streamSession = null; fileSource = null; activePipeline = null; liveChannelizer = null; liveChannelAnalyzer = null; liveFrameCollector = null; liveChannelizedSamples = 0;
   $("streamState").textContent = "STOPPED";
   $("streamBuffer").textContent = "0 / 0 samples";
   $("streamAccepted").textContent = $("streamFrames").textContent = $("streamBackpressure").textContent = $("streamBlocks").textContent = "0";
@@ -182,7 +186,7 @@ function resetStreaming() {
 }
 async function startSelectedStream() {
   await stopStreaming();
-  liveChannelizer=null; liveChannelAnalyzer=null; liveChannelizedSamples=0;
+  liveChannelizer=null; liveChannelAnalyzer=null; liveFrameCollector=null; liveChannelizedSamples=0;
   const selected = $("inputSource").value;
   try {
     activeKind = selected;
@@ -238,6 +242,23 @@ async function startSelectedStream() {
     setStatus(`INPUT ERROR · ${error.message}`);
   }
 }
+$("runTrackingLab").addEventListener("click",()=>{
+ try{
+  const fs=8192,bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:64});
+  const collector=new ChannelFrameCollector({maxChannels:8,maxFramesPerChannel:16,maxFrameBytes:4096});
+  const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:64,fftSize:128,historyLength:16,
+   lossAfter:3,reacquireAfter:2,handoffAfter:2,handoffMarginDb:1.5,classificationThreshold:.4,registry:decoderRegistry,frameCollector:collector});
+  const result=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,sampleCount:32768,blockSizes:[1,19,257,1021,73,509],
+   signal:{startFrequencyHz:1280,sweepHzPerSecond:180,amplitude:.85,noiseRms:.001,seed:77,
+    fadeStartSample:9000,fadeEndSample:12000,minimumFade:.35,dropoutIntervals:[[22000,24500]],
+    interferer:{frequencyHz:3072,amplitude:.16,phase:.4}}});
+  const events=result.handoffs.filter(x=>x.reason==="automatic");
+  const rows=events.map(x=>`#${x.trackId} · CH ${x.fromChannel} → CH ${x.toChannel} · ${x.absoluteCenterOffsetHz.toFixed(1)} Hz · ${x.sampleIndex} samples · phase ${x.carrierPhase.toFixed(3)} rad`);
+  const active=result.tracks.filter(x=>x.state!=="lost");
+  $("trackingLabOutput").textContent=`DETERMINISTIC MOVING-SIGNAL LAB · ${result.sampleCount.toLocaleString()} RF samples · ${result.channelSamples.toLocaleString()} channel samples\\n${events.length} automatic handoff(s) · ${result.tracks.length} stable track(s) · ${active.length} active/reacquired\\n${rows.length?rows.join("\\n"):"No automatic handoff met the configured confidence and hysteresis thresholds."}\\nFrame parser registrations: ${collector.snapshot().length}. No protocol parser is bundled; no CRC or FEC success is inferred.`;
+  renderLiveChannelTracking();
+ }catch(error){$("trackingLabOutput").textContent=`TRACKING LAB ERROR · ${error.message}`;}
+});
 $("streamStart").addEventListener("click", () => { void startSelectedStream(); });
 $("streamStop").addEventListener("click", () => { void stopStreaming(); setStatus("INPUT STOPPED"); });
 $("streamReset").addEventListener("click", resetStreaming);

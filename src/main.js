@@ -250,13 +250,14 @@ $("runTrackingLab").addEventListener("click",()=>{
   const fs=8192,bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:64});
   const collector=new ChannelFrameCollector({maxChannels:8,maxFramesPerChannel:16,maxFrameBytes:4096});
   const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:64,fftSize:128,historyLength:16,
-   lossAfter:3,reacquireAfter:2,handoffAfter:2,handoffMarginDb:1.5,classificationThreshold:.4,registry:decoderRegistry,frameCollector:collector});
+   lossAfter:3,reacquireAfter:2,handoffAfter:2,handoffMarginDb:1.5,classificationThreshold:.4,timingRecovery:false,registry:decoderRegistry,frameCollector:collector});
+  monitor.configureTiming(1,128);
   const result=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,sampleCount:32768,blockSizes:[1,19,257,1021,73,509],
    signal:{startFrequencyHz:1280,sweepHzPerSecond:180,amplitude:.85,noiseRms:.001,seed:77,
     fadeStartSample:9000,fadeEndSample:12000,minimumFade:.35,dropoutIntervals:[[22000,24500]],
     interferer:{frequencyHz:3072,amplitude:.16,phase:.4}}});
   const events=result.handoffs.filter(x=>x.reason==="automatic");
-  const rows=events.map(x=>`#${x.trackId} · CH ${x.fromChannel} → CH ${x.toChannel} · ${x.absoluteCenterOffsetHz.toFixed(1)} Hz · ${x.sampleIndex} samples · phase ${x.carrierPhase.toFixed(3)} rad`);
+  const rows=events.map(x=>`#${x.trackId} · CH ${x.fromChannel} → CH ${x.toChannel} · ${x.absoluteCenterOffsetHz.toFixed(1)} Hz · ${x.sampleIndex} samples · phase error ${x.phaseContinuityErrorRad.toExponential(2)} rad · timing ${x.timingRetained?"retained":"not configured"}`);
   const active=result.tracks.filter(x=>x.state!=="lost");
   $("trackingLabOutput").textContent=`DETERMINISTIC MOVING-SIGNAL LAB · ${result.sampleCount.toLocaleString()} RF samples · ${result.channelSamples.toLocaleString()} channel samples\n${events.length} automatic handoff(s) · ${result.tracks.length} stable track(s) · ${active.length} active/reacquired\n${rows.length?rows.join("\n"):"No automatic handoff met the configured confidence and hysteresis thresholds."}\nFrame parser registrations: ${collector.snapshot().length}. No protocol parser is bundled; no CRC or FEC success is inferred.`;
  }catch(error){$("trackingLabOutput").textContent=`TRACKING LAB ERROR · ${error.message}`;}

@@ -72,7 +72,7 @@ test("UInt8 offset-binary IQ is centered and normalized",()=>{
 test("binary importer rejects partial pairs, unsupported formats and size overflow",()=>{
   assert.throws(()=>parseIqBinary(new ArrayBuffer(3)),/complete interleaved/);
   assert.throws(()=>parseIqBinary(new ArrayBuffer(2),{format:"int8"}),/Unsupported/);
-  assert.throws(()=>parseIqBinary(new ArrayBuffer(8),{maxSamples:1}),/sample limit/);
+  assert.throws(()=>parseIqBinary(new ArrayBuffer(16),{maxSamples:1}),/sample limit/);
   assert.throws(()=>parseIqBinary(new ArrayBuffer(8),{sampleRate:-1}),/Sample rate/);
 });
 

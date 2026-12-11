@@ -73,7 +73,7 @@ export class StreamingIqSession {
       frames.push(...drained.frames);
       if (drained.frames.length === 0) break;
     }
-    return { frames, blockStartSample: block.startSample, blockSamples: block.i.length, ...this.snapshot() };
+    return { frames, block, blockStartSample: block.startSample, blockSamples: block.i.length, ...this.snapshot() };
   }
 
   reset() {

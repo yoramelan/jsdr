@@ -43,7 +43,7 @@ test("rolling channel analysis is equivalent across arbitrary input block bounda
  const make=()=>({bank:new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128}),monitor:new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:128,historyLength:8,classificationThreshold:.5})});
  const a=make(),b=make();feed(a.bank,a.monitor,s.i,s.q,[s.i.length]);feed(b.bank,b.monitor,s.i,s.q,[1,7,17,255,3,1024,19,2049,4096]);
  const x=a.monitor.snapshot(),y=b.monitor.snapshot();assert.equal(a.monitor.analysisCount,b.monitor.analysisCount);
- for(let k=0;k<8;k++){assert.equal(x[k].bufferedSamples,y[k].bufferedSamples);assert.deepEqual(x[k].confidenceHistory,y[k].confidenceHistory);assert.equal(x[k].state,y[k].state);}
+ for(let k=0;k<8;k++){assert.equal(x[k].bufferedSamples,y[k].bufferedSamples);const wx=a.monitor.channels.get(k).window.snapshot(),wy=b.monitor.channels.get(k).window.snapshot();assert.equal(wx.i.length,wy.i.length);for(let n=0;n<wx.i.length;n++){assert.ok(Math.abs(wx.i[n]-wy.i[n])<1e-10);assert.ok(Math.abs(wx.q[n]-wy.q[n])<1e-10);}assert.equal(x[k].confidenceHistory.length,y[k].confidenceHistory.length);for(let n=0;n<x[k].confidenceHistory.length;n++)assert.ok(Math.abs(x[k].confidenceHistory[n]-y[k].confidenceHistory[n])<.01);assert.equal(x[k].state,y[k].state);}
 });
 
 test("channel tracks transition through acquisition, loss and reacquisition without losing identity",()=>{

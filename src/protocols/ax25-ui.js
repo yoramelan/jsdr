@@ -9,9 +9,9 @@ import { crc16X25 } from "../frame-integrity.js";
  * address subfields, UI control/PID extraction and the AX.25 X.25 FCS field.
  */
 export class Ax25UiFrameParser{
- constructor({maxFrameBytes=2048,maxFramesPerPush=16}={}){
-  if(!Number.isSafeInteger(maxFrameBytes)||maxFrameBytes<18||!Number.isSafeInteger(maxFramesPerPush)||maxFramesPerPush<1)throw new RangeError("Invalid AX.25 parser bounds");
-  this.maxFrameBytes=maxFrameBytes;this.maxFrameBits=(maxFrameBytes+2)*10+16;this.maxFramesPerPush=maxFramesPerPush;
+ constructor({maxFrameBytes=2048,maxFramesPerPush=16,fcsBitOrder="msb-first"}={}){
+  if(!Number.isSafeInteger(maxFrameBytes)||maxFrameBytes<18||!Number.isSafeInteger(maxFramesPerPush)||maxFramesPerPush<1||!["msb-first","lsb-first"].includes(fcsBitOrder))throw new RangeError("Invalid AX.25 parser bounds or FCS bit order");
+  this.maxFrameBytes=maxFrameBytes;this.maxFrameBits=(maxFrameBytes+2)*10+16;this.maxFramesPerPush=maxFramesPerPush;this.fcsBitOrder=fcsBitOrder;
   this.inFrame=false;this.dropping=false;this.bits=[];this.shift=0;this.shiftCount=0;
   this.frames=0;this.invalid=0;this.overflows=0;
  }
@@ -22,11 +22,11 @@ export class Ax25UiFrameParser{
    else if(ones===5){ones=0;}
    else{destuffed.push(0);ones=0;}
   }
-  if(destuffed.length%8!==0)return null;
-  const bytes=new Uint8Array(destuffed.length/8);
-  for(let n=0;n<destuffed.length;n++)if(destuffed[n])bytes[n>>3]|=1<<(n&7);
-  if(bytes.length<18||bytes.length>this.maxFrameBytes+2)return null;
-  const body=bytes.subarray(0,bytes.length-2),expectedCrc=bytes[bytes.length-2]|(bytes[bytes.length-1]<<8);
+  if(destuffed.length<16||(destuffed.length-16)%8!==0)return null;
+  const bodyBits=destuffed.slice(0,-16),fcsBits=destuffed.slice(-16),body=new Uint8Array(bodyBits.length/8);
+  for(let n=0;n<bodyBits.length;n++)if(bodyBits[n])body[n>>3]|=1<<(n&7);
+  if(body.length<16||body.length>this.maxFrameBytes)return null;
+  let expectedCrc=0;if(this.fcsBitOrder==="msb-first"){for(const bit of fcsBits)expectedCrc=(expectedCrc<<1)|bit;}else{for(let n=0;n<16;n++)if(fcsBits[n])expectedCrc|=1<<n;}
   const addresses=[];let offset=0,terminated=false;
   for(let count=0;count<10&&offset+7<=body.length;count++){
    const field=body.subarray(offset,offset+7),ssid=field[6],call=String.fromCharCode(...Array.from(field.subarray(0,6),v=>v>>1)).trim();
@@ -39,7 +39,7 @@ export class Ax25UiFrameParser{
   if((control&0xEF)!==0x03)return null;
   const frameBody=body.slice();
   return {bytes:frameBody,expectedCrc,algorithm:"crc16-x25",
-   metadata:{protocol:"AX.25",frameType:"UI",destination:addresses[0],source:addresses[1],digipeaters:addresses.slice(2),control,pid,information:body.slice(offset)}};
+   metadata:{protocol:"AX.25",version:"2.2",frameType:"UI",destination:addresses[0],source:addresses[1],digipeaters:addresses.slice(2),control,pid,information:body.slice(offset),fcsBitOrder:this.fcsBitOrder}};
  }
  push(input){
   const bits=input?.bits??input;

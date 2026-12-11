@@ -60,11 +60,10 @@ export function spectrum(iq, sampleRate, { window = "hann" } = {}) {
   const bins = new Float64Array(n);
   const frequencies = new Float64Array(n);
   for (let k = 0; k < n; k++) {
-    const shifted = (k + n / 2) % n;
     const source = (k + n / 2) % n;
     const power = transformed.real[source] ** 2 + transformed.imag[source] ** 2;
-    bins[shifted] = 10 * Math.log10(Math.max(power / (n * n), 1e-20));
-    frequencies[shifted] = (k - n / 2) * sampleRate / n;
+    bins[k] = 10 * Math.log10(Math.max(power / (n * n), 1e-20));
+    frequencies[k] = (k - n / 2) * sampleRate / n;
   }
   return { frequencies, powerDb: bins, fftSize: n, sampleRate };
 }

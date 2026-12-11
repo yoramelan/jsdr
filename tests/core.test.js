@@ -63,7 +63,7 @@ test("chunk processing emits overlapping frames with sample offsets and bounded 
   const n=1024,rate=1024,i=new Float64Array(n+128),q=new Float64Array(n+128);
   for(let t=0;t<i.length;t++){i[t]=Math.cos(2*Math.PI*32*t/n);q[t]=Math.sin(2*Math.PI*32*t/n);}
   const frames=[...processIqChunks({i,q},rate,{chunkSize:256,hopSize:128,window:"rect"})];
-  assert.equal(frames.length,7);assert.deepEqual(frames.map(f=>f.startSample),[0,128,256,384,512,640,768]);
+  assert.equal(frames.length,8);assert.deepEqual(frames.map(f=>f.startSample),[0,128,256,384,512,640,768,896]);
   assert.equal(frames[1].centerTimeSeconds,.25);
   for(const frame of frames){assert.equal(frame.spectrum.fftSize,256);assert.ok(Math.abs(Math.max(...frame.spectrum.powerDbfs))<1e-9);}
 });

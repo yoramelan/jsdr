@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ChannelFrameCollector } from "../src/channel-frames.js";
 import { crc16CcittFalse, crc32Ieee } from "../src/frame-integrity.js";
+import { PersistentChannelAnalyzer } from "../src/channel-tracker.js";
 
 const payload=new TextEncoder().encode("123456789");
 test("per-channel frame collector verifies CRC only from parser-supplied bytes and expected checksum",()=>{
@@ -24,4 +25,14 @@ test("frame queues and frame byte lengths are bounded per channel",()=>{
  collector.unregisterParser(0);assert.equal(collector.push(0,{}).length,0);
  collector.registerParser(0,()=>[{bytes:new Uint8Array(17)}]);assert.throws(()=>collector.push(0,{}),RangeError);
  collector.reset();assert.equal(collector.snapshot()[0].queuedFrames,0);
+});
+
+test("persistent analyzer forwards real channel blocks to registered parser and returns CRC reports",()=>{
+ const collector=new ChannelFrameCollector({maxChannels:8});
+ collector.registerParser(3,({i})=>i.length>=64?[{bytes:payload,expectedCrc:crc16CcittFalse(payload)}]:[]);
+ const monitor=new PersistentChannelAnalyzer(8192,{numChannels:8,windowSize:256,analysisHop:64,fftSize:64,timingRecovery:false,frameCollector:collector});
+ const i=new Float64Array(64),q=new Float64Array(64);
+ const report=monitor.push([{channelIndex:3,sampleRate:1024,i,q}],{inputSamples:512});
+ assert.equal(report.frameReports.length,1);assert.equal(report.frameReports[0].state,"verified");
+ assert.equal(report.frameIntegrity[0].channelIndex,3);assert.equal(report.frameIntegrity[0].verified,1);
 });

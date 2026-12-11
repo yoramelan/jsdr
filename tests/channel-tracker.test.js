@@ -85,3 +85,25 @@ test("persistent monitor reset clears all windows, tracks, NCO phase and synchro
  feed(bank,monitor,s.i,s.q,[8192]);monitor.reset();bank.reset();
  assert.equal(monitor.trackSnapshot().length,0);assert.equal(monitor.analysisCount,0);assert.ok(monitor.snapshot().every(c=>c.bufferedSamples===0&&c.state==="searching"&&c.carrierPhase===0));
 });
+
+test("adjacent-bin handoff preserves stable identity, NCO phase and correction",()=>{
+ const fs=8192,s=tone(8192,fs,1024+100,.8,.001,21),bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});
+ const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:256,analysisHop:128,fftSize:128,classificationThreshold:.4});
+ feed(bank,monitor,s.i,s.q,[8192]);const track=monitor.trackSnapshot().find(t=>t.channelIndex===1);assert.ok(track);
+ const source=monitor.channels.get(1),target=monitor.channels.get(2);source.corrector.phase=1.234;source.corrector.setOffset(37);
+ const result=monitor.handoffTrack(track.id,2,{absoluteCenterOffsetHz:1100});
+ assert.equal(result.trackId,track.id);assert.equal(result.fromChannel,1);assert.equal(result.toChannel,2);
+ assert.equal(target.corrector.phase,1.234);assert.equal(target.corrector.offsetHz,37);
+ assert.equal(monitor.trackSnapshot().find(t=>t.id===track.id).channelIndex,2);assert.equal(source.state,"handoff");
+});
+
+test("per-channel matched filtering and Gardner state can be configured and retained",()=>{
+ const fs=8192,monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:128});
+ const configured=monitor.configureTiming(3,180,{proportionalGain:.002,integralGain:.00002});
+ assert.equal(configured.channelIndex,3);assert.ok(configured.samplesPerSymbol>2);
+ const ch=monitor.channels.get(3),loop=ch.timingLoop;
+ const i=new Float64Array(256),q=new Float64Array(256);for(let n=0;n<i.length;n++)i[n]=Math.sin(2*Math.PI*n/8);
+ monitor.push([{channelIndex:3,sampleRate:1024,i:i.subarray(0,100),q:q.subarray(0,100)}]);
+ monitor.push([{channelIndex:3,sampleRate:1024,i:i.subarray(100),q:q.subarray(100)}]);
+ assert.equal(ch.timingLoop,loop);assert.equal(monitor.snapshot().find(x=>x.channelIndex===3).timing.enabled,true);
+});

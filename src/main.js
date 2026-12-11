@@ -154,6 +154,7 @@ function resetStreaming() {
 }
 async function startSelectedStream() {
   await stopStreaming();
+  liveChannelizer=null; liveChannelizedSamples=0;
   const selected = $("inputSource").value;
   try {
     activeKind = selected;
@@ -196,6 +197,7 @@ async function startSelectedStream() {
     streamTimer = setInterval(() => {
       try {
         const result = streamSession.step();
+        feedLiveChannelizer(result.block.i,result.block.q,rate);
         renderStreamMetrics(result);
         drawFrames(result.frames, "SYNTHETIC IQ STREAM", rate);
       } catch (error) { void stopStreaming(); setStatus(`STREAM ERROR · ${error.message}`); }

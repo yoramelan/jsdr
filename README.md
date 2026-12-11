@@ -131,7 +131,9 @@ Use only signals you are legally permitted to receive and analyze. This project 
 
 ## Architecture
 
-- `src/dsp.js`: FFT and spectrum primitives.\n- `src/uase.js`: Universal Adaptive Signal Engine: spectral detection, cyclic autocorrelation, spectral-correlation slices, carrier/timing estimates, synchronization assessment and decoder selection.\n- `src/channelizer.js`: bounded polyphase FFT channelizer, automatic channel mapping, NCO frequency correction, RRC matched filtering, Gardner timing recovery and per-channel UASE/decoder assessment.
+- `src/dsp.js`: FFT and spectrum primitives.
+- `src/uase.js`: Universal Adaptive Signal Engine: spectral detection, cyclic autocorrelation, spectral-correlation slices, carrier/timing estimates, synchronization assessment and decoder selection.
+- `src/channelizer.js`: bounded polyphase FFT channelizer, automatic channel mapping, NCO frequency correction, RRC matched filtering, Gardner timing recovery and per-channel UASE/decoder assessment.
 - `src/iq.js`: IQ parsing and validation.
 - `src/receiver.js`: adapter lifecycle and synthetic demonstration source.
 - `src/streaming.js`: deterministic synthetic block source and timer-free streaming session controller.

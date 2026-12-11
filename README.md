@@ -61,6 +61,40 @@ Open http://localhost:8080. For browsers, serve over HTTP rather than opening in
 
 Decoder plugins execute in-process; the registry validates API compatibility and result shape but is not a security sandbox. Only decode signals you are legally authorized to receive and analyze. No encryption bypass or private-communications interception is implemented.
 
+
+## Universal Adaptive Signal Engine (UASE)
+
+The UASE implements a staged, evidence-first signal-identification pipeline informed by the ITU-R SM.1600 methodology. The current in-force edition is **ITU-R SM.1600-3 (2017)**; the older SM.1600-1 is superseded. The recommendation orders identification from external emission characteristics, through internal modulation/waveform characteristics, to known-waveform correlation and confirmation by demodulation/decoding. It specifically describes cyclic autocorrelation (CAF) and spectral correlation (SCF) as useful features for identifying weak and unknown digital emissions.
+
+- `src/uase.js`:
+  - Welch-style Hann-windowed averaged periodogram with arbitrary capture length and overlapping frames.
+  - Robust median noise-floor estimation and thresholded emission grouping, reporting relative/absolute center frequency, occupied-bin bandwidth, peak/mean power, SNR and a bounded detection score.
+  - Cyclic autocorrelation estimates at a requested cycle frequency and lag, for both envelope-power and complex-IQ components.
+  - Finite-record spectral-correlation slices computed by Fourier-transforming cyclic autocorrelation over symmetric lags.
+  - Mean phase-increment carrier-offset estimation with phase-coherence quality metric.
+  - Envelope-cycle frequency candidate estimation for symbol-clock clues; it explicitly does not claim a symbol clock for constant-envelope formats.
+  - Synchronization assessment with lock withheld for noise-only and multi-emission captures.
+  - A staged `analyzeSignal()` orchestrator that gates modulation hypotheses and decoder-registry selection on emission detection, confidence threshold and a single isolated emission.
+- Live streaming FFT frames use the same spectrum detector in the browser UI. Imported IQ captures additionally run modulation, cyclic, carrier, timing and decoder-selection analysis.
+- Modulation labels remain hypotheses. Multiple detected emissions are not automatically decoded as one composite signal; isolate/channelize the desired emission first. No demodulation or protocol decode is claimed by detection or cyclostationary evidence alone.
+- `tests/uase.test.js` supplies deterministic known-vector tests for Welch spectra, frequency offsets, separated overlapping emissions, weak emissions in additive noise, noise-only rejection, cyclic autocorrelation, spectral correlation, carrier coherence, envelope-cycle estimation, decoder gating and short/invalid captures.
+
+### UASE processing sequence
+
+1. **Acquire and validate complex IQ** with known sample rate and source provenance.
+2. **Estimate spectrum and noise floor** using overlapped, windowed periodograms.
+3. **Detect and group emissions** using robust noise-relative thresholds; report multiple candidates rather than merging all energy into one assumed signal.
+4. **Estimate external parameters**: carrier offset, center frequency (when known), bandwidth and SNR.
+5. **Inspect internal periodic structure** with cyclic autocorrelation and spectral-correlation slices at candidate cycle frequencies.
+6. **Estimate synchronization clues**: mean phase increment, carrier coherence and envelope-cycle candidates.
+7. **Rank modulation hypotheses** and expose evidence/confidence. No signal detection means modulation is reported as unknown.
+8. **Select a decoder capability only when** one emission is isolated, modulation confidence exceeds the configured threshold and a compatible decoder is installed.
+9. **Validate actual decoding** independently using framing, CRC/FEC or protocol-specific integrity checks before claiming recovered content.
+
+**Important limitations:** this implementation is a CPU reference foundation, not a full wideband channelizer or production spectrum-monitoring receiver. The current SCF routine computes a finite-record cyclic-autocorrelation Fourier slice; it is not a full optimized two-dimensional FFT spectral-correlation surface. Emission grouping is threshold/bin based and can merge adjacent or strongly overlapping signals. Envelope-cycle estimation works only when periodic structure is visible in the amplitude/power envelope; it is not a universal symbol-timing recovery loop. Carrier offset from mean phase increment is meaningful only for a sufficiently dominant, approximately single-component capture. Automatic multi-emission separation, blind timing/carrier recovery, matched-filter banks, full CAF/SCF surfaces and robust soft-demodulation remain future engineering tasks.
+
+The method is grounded in ITU-R SM.1600-3, not an assertion that the Recommendation itself specifies this implementation's code or parameters. See [ITU-R SM.1600-3](https://www.itu.int/rec/R-REC-SM.1600-3-201709-I).
+
 ## Signal and receiver limitations
 
 This application analyzes IQ samples supplied by the user or a registered adapter. It does **not** currently tune physical RF hardware, provide an RF front end, demodulate voice, decode digital protocols, or fetch arbitrary remote SDR streams.
@@ -79,7 +113,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 
 ## Architecture
 
-- `src/dsp.js`: FFT and spectrum primitives.
+- `src/dsp.js`: FFT and spectrum primitives.\n- `src/uase.js`: Universal Adaptive Signal Engine: spectral detection, cyclic autocorrelation, spectral-correlation slices, carrier/timing estimates, synchronization assessment and decoder selection.
 - `src/iq.js`: IQ parsing and validation.
 - `src/receiver.js`: adapter lifecycle and synthetic demonstration source.
 - `src/streaming.js`: deterministic synthetic block source and timer-free streaming session controller.
@@ -88,7 +122,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 - `src/worker-dsp-bridge.js` and `src/dsp-worker.js`: bounded ordered Worker queue and worker-side calibrated DSP.
 - `src/plugins.js`: plugin lifecycle manager.
 - `src/main.js`: browser application.
-- `tests/core.test.js` and `tests/browser-input.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
+- `tests/core.test.js`, `tests/browser-input.test.js`, `tests/universal-signal.test.js` and `tests/uase.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
 
 ## Status
 

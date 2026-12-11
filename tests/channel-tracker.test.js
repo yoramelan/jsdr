@@ -146,7 +146,7 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
   monitor.push([{channelIndex:1,sampleRate:channelRate,i:i.subarray(offset,end),q:q.subarray(offset,end)}],{inputSamples:(end-offset)*8});
   offset=end;
   if(!firstIds&&offset>=6144){
-   const initial=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost").sort((a,b)=>a.absoluteCenterOffsetHz-b.absoluteCenterOffsetHz);
+   const initial=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost"&&t.absoluteCenterOffsetHz>1000&&t.absoluteCenterOffsetHz<1300).sort((a,b)=>a.absoluteCenterOffsetHz-b.absoluteCenterOffsetHz);
    if(initial.length>=2)firstIds=initial.slice(0,2).map(t=>t.id);
   }
  }

@@ -6,11 +6,14 @@ import { PluginManager } from "./plugins.js";
 import { createSyntheticAdapter, ReceiverManager } from "./receiver.js";
 import { createSignal } from "./signal-model.js";
 import { analyzeSignal, detectSpectrum } from "./uase.js";
+import { analyzeChannelizedCapture, PolyphaseChannelizer, selectChannelCandidates } from "./channelizer.js";
 import { createDefaultDecoderRegistry } from "./builtin-decoders.js";
 
 const $ = id => document.getElementById(id);
 const state = { iq: null, source: "NO SOURCE" };
 let importedIq = null;
+let liveChannelizer = null;
+let liveChannelizedSamples = 0;
 const plugins = new PluginManager();
 const receivers = new ReceiverManager();
 const decoderRegistry = createDefaultDecoderRegistry();
@@ -71,6 +74,19 @@ $("inspectSignal").addEventListener("click", async () => {
     $("decoderOutput").textContent = `CORRUPT / INVALID INPUT · ${error.message}`;
   }
 });
+
+\n$("channelizeSignal").addEventListener("click", () => {
+  if (!state.iq) { $("channelizerOutput").textContent = "Load complex IQ before channelization."; return; }
+  try {
+    const input=createSignal({...state.iq,source:state.source});
+    const result=analyzeChannelizedCapture(input,{numChannels:8,tapsPerPhase:16,registry:decoderRegistry,fftSize:256});
+    if(result.state==="no-emissions"){ $("channelizerOutput").textContent="No emission passed the detector; no channel was selected."; return; }
+    $("channelizerOutput").textContent=result.channels.map(ch=>{
+      const decoder=ch.decoder.state==="candidate"?`candidate ${ch.decoder.id} (${(ch.decoder.confidence*100).toFixed(0)}%)`:ch.decoder.reason;
+      return `CH ${ch.channelIndex} · center ${(ch.centerOffsetHz/1000).toFixed(3)} kHz · residual/correction ${ch.frequencyCorrectionHz.toFixed(2)} Hz · ${ch.outputSampleRate.toFixed(1)} S/s · ${ch.sampleCount} samples · carrier coherence ${ch.carrierCoherence.toFixed(3)} · modulation ${ch.modulation.modulation} (${(ch.modulation.confidence*100).toFixed(0)}%) · decoder ${decoder}`;
+    }).join("\\n")+ "\\n\\nChannel separation and decoder selection are not proof of recovered protocol data.";
+  } catch(error) { $("channelizerOutput").textContent=`CHANNELIZER ERROR · ${error.message}`; }
+});
 \n$("runTests").addEventListener("click",async()=>{
   const results=[];
   const check=async(name,fn)=>{try{await fn();results.push({name,ok:true});}catch(error){results.push({name,ok:false,error:error.message});}};
@@ -116,7 +132,7 @@ async function stopStreaming() {
   else if (streamSession) renderStreamMetrics(streamSession.snapshot());
   activePipeline = null;
 }
-function drawFrames(frames, kind, sampleRate) {
+function feedLiveChannelizer(i,q,sampleRate) {\n  if(!liveChannelizer||liveChannelizer.sampleRate!==sampleRate){liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});liveChannelizedSamples=0;}\n  let offset=0;while(offset<i.length){const result=liveChannelizer.push(i.subarray(offset),q.subarray(offset));offset+=result.acceptedSamples;liveChannelizedSamples+=result.channels.reduce((sum,ch)=>sum+ch.i.length,0);if(!result.acceptedSamples)throw new Error("Live channelizer backpressure made no progress");}\n}\nfunction drawFrames(frames, kind, sampleRate) {
   const latest = frames.at(-1);
   if (!latest) return;
   draw(latest.spectrum);
@@ -128,7 +144,7 @@ function drawFrames(frames, kind, sampleRate) {
 }
 function resetStreaming() {
   void stopStreaming();
-  streamSession = null; fileSource = null; activePipeline = null;
+  streamSession = null; fileSource = null; activePipeline = null; liveChannelizer = null; liveChannelizedSamples = 0;
   $("streamState").textContent = "STOPPED";
   $("streamBuffer").textContent = "0 / 0 samples";
   $("streamAccepted").textContent = $("streamFrames").textContent = $("streamBackpressure").textContent = $("streamBlocks").textContent = "0";
@@ -163,7 +179,7 @@ async function startSelectedStream() {
         try {
           const block = fileSource.nextBlock();
           if (!block) { void stopStreaming(); setStatus("IQ FILE STREAM COMPLETE"); return; }
-          const result = activePipeline.push(block.i, block.q);
+          feedLiveChannelizer(block.i,block.q,fileSampleRate);\n          const result = activePipeline.push(block.i, block.q);
           renderStreamMetrics(result);
           drawFrames(result.frames, "USER IQ FILE", fileSampleRate);
           if (fileSource.done) { void stopStreaming(); setStatus("IQ FILE STREAM COMPLETE"); }

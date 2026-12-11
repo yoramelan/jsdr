@@ -55,7 +55,7 @@ export class PersistentChannelAnalyzer{
   if(track&&track.channelIndex!==ch.channelIndex){
    const old=this.channels.get(track.channelIndex);
    if(old&&(old.missCount>0||snrDb>=(track.snrDb??-Infinity)+3)){
-    ch.corrector.phase=old.corrector.phase;ch.corrector.setOffset(ch.frequencyEstimateHz);
+    ch.corrector.phase=old.corrector.phase;ch.corrector.setOffset(old.corrector.offsetHz);
     old.lastTrackId=track.id;old.trackId=null;old.state="handoff";track.channelIndex=ch.channelIndex;track.state="reacquiring";track.reacquireHits=0;
     ch.trackId=track.id;ch.lastTrackId=track.id;
    }else return null;
@@ -74,7 +74,7 @@ export class PersistentChannelAnalyzer{
   if(detected){
    ch.missCount=0;ch.hitCount++;const center=binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0);
    if(analysis.carrier.coherence>=.55)ch.frequencyEstimateHz=analysis.carrier.offsetHz;
-   ch.corrector.setOffset(ch.corrector.offsetHz+(ch.frequencyEstimateHz-ch.corrector.offsetHz)*this.frequencyUpdate);
+   ch.corrector.setOffset(ch.corrector.offsetHz+ch.frequencyEstimateHz*this.frequencyUpdate);
    const track=this._findTrack(ch,center,snrDb);
    if(track){
     track.absoluteCenterOffsetHz=center;track.confidence=confidence;track.snrDb=snrDb;track.missCount=0;track.lastSeenSample=this.totalInputSamples;
@@ -105,6 +105,25 @@ export class PersistentChannelAnalyzer{
   return {channelIndex:ch.channelIndex,trackId:ch.trackId??ch.lastTrackId,state:ch.state,sampleCount:raw.i.length,confidence,snrDb,
    absoluteCenterOffsetHz:emission?binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0):null,
    modulation:analysis.modulation,decoder:analysis.decoder,synchronization:{...ch.synchronization},analysis};
+ }
+ configureTiming(channelIndex,symbolRateHz,{rolloff=this.rolloff,proportionalGain=.01,integralGain=.0001}={}){
+  const ch=this.channels.get(channelIndex);if(!ch)throw new RangeError("Unknown channel index");
+  if(!Number.isFinite(symbolRateHz)||symbolRateHz<=0||symbolRateHz>=this.channelSampleRate/2)throw new RangeError("Symbol rate must be positive and below half the channel sample rate");
+  const sps=this.channelSampleRate/symbolRateHz;if(sps<=2)throw new RangeError("Gardner timing recovery requires >2 samples per symbol");
+  if(!ch.timingLoop||Math.abs(ch.timingLoop.nominal-sps)>.01*sps){ch.matchedFilter=new ComplexMatchedFilter(designRootRaisedCosine(sps,{rolloff}));ch.timingLoop=new GardnerTimingRecovery(sps,{proportionalGain,integralGain});ch.timingSymbols=0;}
+  return {channelIndex,symbolRateHz,samplesPerSymbol:sps,enabled:true};
+ }
+ handoffTrack(trackId,targetChannelIndex,{absoluteCenterOffsetHz=null}={}){
+  const track=this.tracks.get(trackId),target=this.channels.get(targetChannelIndex);
+  if(!track||!target)throw new RangeError("Unknown track or target channel");
+  const source=this.channels.get(track.channelIndex),distance=Math.min((targetChannelIndex-track.channelIndex+this.numChannels)%this.numChannels,(track.channelIndex-targetChannelIndex+this.numChannels)%this.numChannels);
+  if(distance!==1)throw new RangeError("Signal handoff is restricted to adjacent PFB bins");
+  if(source){target.corrector.phase=source.corrector.phase;target.corrector.setOffset(source.corrector.offsetHz);target.synchronization={...source.synchronization};source.lastTrackId=track.id;source.trackId=null;source.state="handoff";}
+  target.trackId=track.id;target.lastTrackId=track.id;target.state="reacquiring";target.hitCount=0;target.missCount=0;
+  track.channelIndex=targetChannelIndex;track.state="reacquiring";track.reacquireHits=0;
+  if(Number.isFinite(absoluteCenterOffsetHz))track.absoluteCenterOffsetHz=absoluteCenterOffsetHz;
+  track.carrierPhase=target.corrector.phase;track.frequencyCorrectionHz=target.corrector.offsetHz;track.synchronization={...target.synchronization};
+  return {trackId:track.id,fromChannel:source?.channelIndex??null,toChannel:targetChannelIndex,state:track.state,carrierPhase:target.corrector.phase};
  }
  push(channelFrames,{inputSamples=0}={}){
   if(!Array.isArray(channelFrames))throw new TypeError("channelFrames must be an array");if(!Number.isSafeInteger(inputSamples)||inputSamples<0)throw new RangeError("inputSamples must be non-negative");

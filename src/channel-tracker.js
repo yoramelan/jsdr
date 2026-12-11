@@ -75,7 +75,6 @@ export class PersistentChannelAnalyzer{
    if(own&&own.id!==adjacent.id){own.state="merged";own.missCount=this.lossAfter;ch.lastTrackId=own.id;ch.trackId=null;}
    track=adjacent;
   }
-  if(track&&track.state==="lost"&&track.channelIndex===ch.channelIndex)track=null;
   if(track&&track.channelIndex!==ch.channelIndex){
    const old=this.channels.get(track.channelIndex);
    if(old){

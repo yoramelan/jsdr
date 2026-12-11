@@ -114,6 +114,7 @@ export class PersistentChannelAnalyzer{
  handoffTrack(trackId,targetChannelIndex,{absoluteCenterOffsetHz=null}={}){
   const track=this.tracks.get(trackId),target=this.channels.get(targetChannelIndex);
   if(!track||!target)throw new RangeError("Unknown track or target channel");
+  if(target.trackId&&target.trackId!==trackId&&this.tracks.get(target.trackId)?.state!=="lost")throw new Error("Target channel already owns an active track");
   const source=this.channels.get(track.channelIndex),distance=Math.min((targetChannelIndex-track.channelIndex+this.numChannels)%this.numChannels,(track.channelIndex-targetChannelIndex+this.numChannels)%this.numChannels);
   if(distance!==1)throw new RangeError("Signal handoff is restricted to adjacent PFB bins");
   if(source){target.corrector.phase=source.corrector.phase;target.corrector.setOffset(source.corrector.offsetHz);target.frequencyEstimateHz=source.frequencyEstimateHz;target.synchronization={...source.synchronization};target.matchedFilter=source.matchedFilter;target.timingLoop=source.timingLoop;target.timingSymbols=source.timingSymbols;source.matchedFilter=null;source.timingLoop=null;source.timingSymbols=0;source.lastTrackId=track.id;source.trackId=null;source.state="handoff";}

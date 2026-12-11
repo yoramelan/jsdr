@@ -156,6 +156,17 @@ The critically sampled PFB still has finite transition bands; emissions that occ
 
 The deterministic tests cover actual automatic channel-1 to channel-2 handoff through the PFB and rolling UASE, stable track identity, fade/dropout/loss/reacquisition, simultaneous emissions in adjacent channels, block-invariant sweep generation, parser-integrated CRC reporting, bounded frame queues and a Kaiser prototype stop-band check. They do not constitute a hardware receiver qualification or a universal BER/adjacent-channel rejection guarantee.
 
+
+## Same-channel emission separation and AX.25 UI parsing
+
+- Each rolling PFB channel retains a bounded set of independent emission tracks (maximum 8 detections per channel and 64 tracks overall). A narrowband peak detector complements UASE's grouped spectral emissions so separated carriers are not collapsed into one wide spectral region.
+- Each emission owns a phase-continuous complex NCO, bounded FIR history and a low-pass branch. Each branch has its own bounded IQ history and rolling UASE classification/decoder-capability assessment. Track frequency velocity supports association through in-channel frequency crossings.
+- Separation is frequency-selective: it can isolate emissions with sufficiently distinct center frequencies and non-overlapping occupied bandwidths. It cannot separate signals occupying the same frequencies merely because they have different identities. It is not blind source separation or multiuser detection. Filters have finite transition width and group delay; branch output remains at the PFB channel sample rate.
+- `measureChannelizerPrototypeResponse()` measures complex prototype gain, phase and group delay at a requested residual frequency. Tests quantify same-channel branch rejection using deterministic desired-only and interferer-only vectors. These measurements apply to the tested prototype and tone spacing, not a universal adjacent-channel specification.
+- `src/protocols/ax25-ui.js` implements a bounded streaming AX.25 UI-frame deframer over demodulated, NRZI-decoded HDLC bits. It detects 0x7E flags, removes stuffed zeros, checks octet alignment and address termination, parses destination/source/digipeater addresses, accepts UI control frames and extracts PID/information bytes. It returns actual frame body bytes plus received FCS for independent CRC-16/X-25 verification.
+- AX.25 parsers register with `inputType: "demodulated-bits"` and receive data through `pushProtocolBits()` / `pushBits()`. Raw IQ is never passed to an HDLC parser. The browser accepts externally demodulated NRZI-decoded bits; AFSK demodulation, NRZI decoding and symbol timing are not claimed.
+- Deterministic AX.25 conformance vectors construct a documented UI frame, insert bit stuffing and flags, split the stream at arbitrary boundaries, and verify FCS against CRC-16/X-25. They are reproducible synthetic test captures, not recordings from an over-the-air station. Corrupted FCS is reported failed; no correction is attempted. FEC remains unsupported.
+
 ## Safety and scope
 
 Use only signals you are legally permitted to receive and analyze. This project does not attempt to bypass encryption or access controls.

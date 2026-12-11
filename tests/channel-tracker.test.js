@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createSignal } from "../src/signal-model.js";
 import { PolyphaseChannelizer, FrequencyCorrector, GardnerTimingRecovery, designRootRaisedCosine } from "../src/channelizer.js";
-import { BoundedIqWindow, PersistentChannelAnalyzer } from "../src/channel-tracker.js";
+import { BoundedIqWindow, PersistentChannelAnalyzer, detectIndependentEmissionPeaks } from "../src/channel-tracker.js";
 
 function rng(seed=0x12345678){let x=seed>>>0;return()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return(x>>>0)/0x100000000;};}
 function tone(n,fs,frequency,amplitude=.7,noise=.002,seed=1){const random=rng(seed),i=new Float64Array(n),q=new Float64Array(n);for(let k=0;k<n;k++){const p=2*Math.PI*frequency*k/fs;i[k]=amplitude*Math.cos(p)+(random()-.5)*noise;q[k]=amplitude*Math.sin(p)+(random()-.5)*noise;}return createSignal({i,q,sampleRate:fs,source:"persistent-channel-test"});}
@@ -119,4 +119,12 @@ test("two simultaneous emissions inside one PFB channel receive independent trac
  assert.ok(same.every(t=>t.separation.state==="separated"&&t.separation.samples>0));
  assert.ok(same.every(t=>t.modulation&&t.decoder),"each separated track should receive its own UASE result");
  assert.ok(Math.abs(same[0].absoluteCenterOffsetHz-same[1].absoluteCenterOffsetHz)>100);
+});
+
+test("independent spectral peak detector resolves two in-band complex carriers",()=>{
+ const fs=1024,n=512,i=new Float64Array(n),q=new Float64Array(n);
+ for(let k=0;k<n;k++){for(const tone of [{f:56,a:1,p:.2},{f:216,a:.6,p:1.1}]){const p=2*Math.PI*tone.f*k/fs+tone.p;i[k]+=tone.a*Math.cos(p);q[k]+=tone.a*Math.sin(p);}}
+ const peaks=detectIndependentEmissionPeaks(i,q,fs,{fftSize:256,minPeakSnrDb:10});
+ assert.ok(peaks.length>=2,"peaks="+JSON.stringify(peaks));
+ assert.ok(Math.abs(peaks[0].centerOffsetHz-56)<5);assert.ok(Math.abs(peaks[1].centerOffsetHz-216)<5);
 });

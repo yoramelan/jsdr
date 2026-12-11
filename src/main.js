@@ -79,16 +79,16 @@ $("inspectSignal").addEventListener("click", async () => {
 
 
 $("channelizeSignal").addEventListener("click", () => {
-  if (!state.iq) { $("channelizerOutput").textContent = "Load complex IQ before channelization."; return; }
+  if (!state.iq) { $("batchChannelizerOutput").textContent = "Load complex IQ before channelization."; return; }
   try {
     const input=createSignal({...state.iq,source:state.source});
     const result=analyzeChannelizedCapture(input,{numChannels:8,tapsPerPhase:16,registry:decoderRegistry,fftSize:256});
-    if(result.state==="no-emissions"){ $("channelizerOutput").textContent="No emission passed the detector; no channel was selected."; return; }
-    $("channelizerOutput").textContent=result.channels.map(ch=>{
+    if(result.state==="no-emissions"){ $("batchChannelizerOutput").textContent="No emission passed the detector; no channel was selected."; return; }
+    $("batchChannelizerOutput").textContent=result.channels.map(ch=>{
       const decoder=ch.decoder.state==="candidate"?`candidate ${ch.decoder.id} (${(ch.decoder.confidence*100).toFixed(0)}%)`:ch.decoder.reason;
       return `CH ${ch.channelIndex} · center ${(ch.centerOffsetHz/1000).toFixed(3)} kHz · residual/correction ${ch.frequencyCorrectionHz.toFixed(2)} Hz · ${ch.outputSampleRate.toFixed(1)} S/s · ${ch.sampleCount} samples · carrier coherence ${ch.carrierCoherence.toFixed(3)} · modulation ${ch.modulation.modulation} (${(ch.modulation.confidence*100).toFixed(0)}%) · decoder ${decoder}`;
     }).join("\n")+ "\n\nChannel separation and decoder selection are not proof of recovered protocol data.";
-  } catch(error) { $("channelizerOutput").textContent=`CHANNELIZER ERROR · ${error.message}`; }
+  } catch(error) { $("batchChannelizerOutput").textContent=`CHANNELIZER ERROR · ${error.message}`; }
 });
 
 $("runTests").addEventListener("click",async()=>{

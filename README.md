@@ -179,6 +179,8 @@ Use only signals you are legally permitted to receive and analyze. This project 
 - `src/channel-tracker.js`: bounded rolling per-channel UASE, alias-aware stable signal tracks, hysteretic adjacent-bin handoff and synchronization holdover.
 - `src/tracking-lab.js`: deterministic moving-signal generator and bounded PFB-to-UASE laboratory runner.
 - `src/channel-frames.js`: bounded parser-backed per-channel frame queues with CRC reporting.
+- `src/channel-separator.js`: per-emission complex NCO/FIR separation and PFB prototype response calibration.
+- `src/protocols/ax25-ui.js`: bounded AX.25 UI HDLC bit parser for externally demodulated, NRZI-decoded bits.
 - `src/frame-integrity.js`: CRC-16/CCITT-FALSE and CRC-32/IEEE verification interfaces; FEC explicitly unsupported.
 - `src/iq.js`: IQ parsing and validation.
 - `src/receiver.js`: adapter lifecycle and synthetic demonstration source.

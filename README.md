@@ -18,8 +18,10 @@ A browser-first, modular software-defined radio analysis workbench. This reposit
 - Plugin registration, enable/disable, execution isolation, and removal.
 - Browser UI for IQ file import, spectrum analysis, and deterministic self-tests.
 - Continuous source-selectable streaming workbench for synthetic IQ, imported complex IQ files, and authorized microphone/line audio.
-- Microphone input uses browser permission and Web Audio capture, labels samples as real audio baseband (Q=0), and never misrepresents audio as complex RF IQ.
-- Shared bounded streaming DSP sink, sequential IQ file blocks, explicit start/stop/reset, track/node/context cleanup, and live buffer/frame diagnostics.
+- Microphone input uses browser permission and an AudioWorklet capture processor; samples remain explicitly labelled real audio baseband (Q=0), never complex RF IQ.
+- A fixed-capacity worklet ring rejects new samples rather than overwriting unread samples and reports cumulative dropped-sample counts. The UI surfaces overrun counts instead of silently claiming lossless capture.
+- An optional module Worker runs calibrated streaming FFT processing through a bounded, ordered message queue. Queue depth, worker processing time, round-trip latency, and dropped samples are exposed. A synchronous main-thread DSP fallback is used when Worker support or startup is unavailable.
+- Explicit start/stop/reset, permission cancellation, track/node/port/worker/context cleanup, and live buffer/frame diagnostics.
 - No external runtime dependencies.
 
 ## Run
@@ -55,10 +57,12 @@ Use only signals you are legally permitted to receive and analyze. This project 
 - `src/iq.js`: IQ parsing and validation.
 - `src/receiver.js`: adapter lifecycle and synthetic demonstration source.
 - `src/streaming.js`: deterministic synthetic block source and timer-free streaming session controller.
-- `src/browser-input.js`: bounded shared input pipeline, sequential IQ-file block source, and browser microphone audio capture bridge.
+- `src/browser-input.js`: bounded shared input pipeline, sequential IQ-file block source, and AudioWorklet microphone bridge.
+- `src/audio-ring.js` and `src/audio-capture-worklet.js`: bounded capture ring and AudioWorklet processor.
+- `src/worker-dsp-bridge.js` and `src/dsp-worker.js`: bounded ordered Worker queue and worker-side calibrated DSP.
 - `src/plugins.js`: plugin lifecycle manager.
 - `src/main.js`: browser application.
-- `tests/core.test.js`: deterministic automated tests using Node's built-in test runner.
+- `tests/core.test.js` and `tests/browser-input.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
 
 ## Status
 

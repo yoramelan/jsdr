@@ -242,15 +242,21 @@ export function analyzeChannelizedCapture(input,{numChannels=8,tapsPerPhase=12,c
   const corrected=corrector.process(ci,cq);
   const correctedSignal=createSignal({i:corrected.i,q:corrected.q,sampleRate:bank.channelSampleRate,centerFrequencyHz:rawSignal.centerFrequencyHz,
    source:signal.source,metadata:{...rawSignal.metadata,estimatedOffsetHz:offsetHz,correctionApplied:offsetHz!==0}});
-  const samplesPerSymbol=symbolRateHz?bank.channelSampleRate/symbolRateHz:null;
+  const preSize=Math.min(fftSize,2**Math.floor(Math.log2(corrected.i.length)));
+  const preAnalysis=preSize>=64?analyzeSignal(correctedSignal,{registry:null,fftSize:preSize,classificationThreshold}):
+   {state:"insufficient-data",timing:{symbolRateHz:null,confidence:0},modulation:{modulation:"unknown",confidence:0}};
+  const inferredRate=preAnalysis.timing?.confidence>=.65?preAnalysis.timing.symbolRateHz:null;
+  const activeSymbolRate=symbolRateHz??inferredRate;
+  const samplesPerSymbol=activeSymbolRate?bank.channelSampleRate/activeSymbolRate:null;
+  const timingEligible=symbolRateHz!==null||["BPSK","QPSK","8PSK"].includes(preAnalysis.modulation?.modulation);
   let filtered=corrected,timing=null,matched=false;
-  if(matchedFilter&&samplesPerSymbol>2){
+  if(matchedFilter&&timingEligible&&samplesPerSymbol>2){
    const fir=new ComplexMatchedFilter(designRootRaisedCosine(samplesPerSymbol,{rolloff}));
    filtered=fir.process(corrected.i,corrected.q);matched=true;
   }
-  if(samplesPerSymbol>2){
+  if(timingEligible&&samplesPerSymbol>2){
    const loop=new GardnerTimingRecovery(samplesPerSymbol),out=loop.push(filtered.i,filtered.q);
-   timing={recoveredSymbols:out.i.length,estimatedSamplesPerSymbol:out.estimatedSamplesPerSymbol,meanAbsoluteTimingError:out.timingErrors.length?meanAbs(out.timingErrors):0};
+   timing={symbolRateHz:activeSymbolRate,recoveredSymbols:out.i.length,estimatedSamplesPerSymbol:out.estimatedSamplesPerSymbol,meanAbsoluteTimingError:out.timingErrors.length?meanAbs(out.timingErrors):0};
   }
   const usable=matched?filtered:corrected;
   const n=Math.min(fftSize,2**Math.floor(Math.log2(usable.i.length)));

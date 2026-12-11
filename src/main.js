@@ -158,10 +158,13 @@ function feedLiveChannelizer(i,q,sampleRate) {
 function renderLiveChannelTracking(){
   if(!liveChannelAnalyzer)return;
   const tracks=liveChannelAnalyzer.trackSnapshot();
-  const active=tracks.filter(t=>t.state!=="lost");
+  const active=tracks.filter(t=>t.state!=="lost"&&t.state!=="merged");
   const rows=active.map(t=>`#${t.id} · CH ${t.channelIndex} · ${Number.isFinite(t.absoluteCenterOffsetHz)?t.absoluteCenterOffsetHz.toFixed(1)+" Hz":"RF —"} · ${t.state} · ${(t.confidence*100).toFixed(0)}% [${t.confidenceHistory.map(v=>Math.round(v*100)).join("/")}] · ${Number.isFinite(t.snrDb)?t.snrDb.toFixed(1)+" dB":"SNR —"} · ${t.synchronization.state}`);
-  const lost=tracks.filter(t=>t.state==="lost").length;
-  $("channelizerOutput").textContent=`LIVE CHANNEL TRACKING · ${tracks.length} track(s) · ${active.length} active/reacquiring · ${lost} lost · ${liveChannelizedSamples.toLocaleString()} channel samples · bounded IQ ${liveChannelAnalyzer.snapshot().reduce((n,ch)=>n+ch.bufferedSamples,0).toLocaleString()}/${8*4096} samples\n${rows.length?rows.join("\n"):"No channel has met UASE detection thresholds."}\nDecoder status is a registry capability only; no protocol frame integrity is asserted.`;
+  const lost=tracks.filter(t=>t.state==="lost").length,merged=tracks.filter(t=>t.state==="merged").length;
+  const handoffs=liveChannelAnalyzer.handoffEvents.filter(x=>x.reason==="automatic").length;
+  const frames=liveChannelAnalyzer.frameCollector?.snapshot?.()??[];
+  const frameSummary=frames.length?frames.map(x=>`CH${x.channelIndex}: ${x.verified} verified / ${x.failed} failed / ${x.unverified} unverified`).join(" · "):"No protocol parser registered; no frames or CRCs claimed.";
+  $("channelizerOutput").textContent=`LIVE CHANNEL TRACKING · ${tracks.length} track(s) · ${active.length} active/reacquiring · ${lost} lost · ${merged} merged · ${handoffs} automatic handoff(s) · ${liveChannelizedSamples.toLocaleString()} channel samples · bounded IQ ${liveChannelAnalyzer.snapshot().reduce((n,ch)=>n+ch.bufferedSamples,0).toLocaleString()}/${8*4096} samples\n${rows.length?rows.join("\n"):"No channel has met UASE detection thresholds."}\nFRAME INTEGRITY · ${frameSummary}\nDecoder status is a registry capability only; no protocol decode or FEC is asserted.`;
 }
 function drawFrames(frames, kind, sampleRate) {
   const latest = frames.at(-1);
@@ -256,7 +259,6 @@ $("runTrackingLab").addEventListener("click",()=>{
   const rows=events.map(x=>`#${x.trackId} · CH ${x.fromChannel} → CH ${x.toChannel} · ${x.absoluteCenterOffsetHz.toFixed(1)} Hz · ${x.sampleIndex} samples · phase ${x.carrierPhase.toFixed(3)} rad`);
   const active=result.tracks.filter(x=>x.state!=="lost");
   $("trackingLabOutput").textContent=`DETERMINISTIC MOVING-SIGNAL LAB · ${result.sampleCount.toLocaleString()} RF samples · ${result.channelSamples.toLocaleString()} channel samples\\n${events.length} automatic handoff(s) · ${result.tracks.length} stable track(s) · ${active.length} active/reacquired\\n${rows.length?rows.join("\\n"):"No automatic handoff met the configured confidence and hysteresis thresholds."}\\nFrame parser registrations: ${collector.snapshot().length}. No protocol parser is bundled; no CRC or FEC success is inferred.`;
-  renderLiveChannelTracking();
  }catch(error){$("trackingLabOutput").textContent=`TRACKING LAB ERROR · ${error.message}`;}
 });
 $("streamStart").addEventListener("click", () => { void startSelectedStream(); });

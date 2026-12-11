@@ -155,6 +155,6 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
  assert.ok(firstIds,"two independent carriers must be acquired before their crossing: "+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,state:t.state}))));
  const lowId=tracks.find(t=>t.id===firstIds[0]),highId=tracks.find(t=>t.id===firstIds[1]);
  assert.ok(lowId&&highId,"both original signal identities must remain available after crossing");
- assert.ok(lowId.absoluteCenterOffsetHz>highId.absoluteCenterOffsetHz,"the initially lower and higher trajectories should exchange frequency order");
+ assert.ok(lowId.absoluteCenterOffsetHz>highId.absoluteCenterOffsetHz,"the initially lower and higher trajectories should exchange frequency order; firstIds="+JSON.stringify(firstIds)+" final="+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,rate:t.frequencyRateHzPerSample,state:t.state,miss:t.missCount}))) );
  assert.ok(tracks.every(t=>t.separation.state==="separated"&&t.separation.samples>0));
 });

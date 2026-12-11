@@ -34,6 +34,12 @@
       </div>
     </section>
     <section class="panel"><div class="section-head"><div><h2>Spectrum</h2><p id="sampleInfo">No samples loaded.</p></div><span class="pill" id="source">NO SOURCE</span></div><canvas id="spectrum" width="1000" height="320" aria-label="IQ power spectrum"></canvas><div class="legend"><span>Calibrated peak level (dBFS)</span><span id="peak">Peak: —</span></div></section>
+    <section class="panel decoder-panel">
+      <div class="section-head"><div><h2>Universal signal intelligence</h2><p>Evidence-based modulation hypotheses and registered decoder capabilities. A modulation guess is not a protocol decode.</p></div><button class="secondary" id="inspectSignal">Inspect loaded signal</button></div>
+      <p id="signalAssessment">Load IQ samples to inspect candidate modulation families.</p>
+      <div id="decoderCapabilities" class="decoder-capabilities" aria-live="polite"></div>
+      <pre id="decoderOutput" class="decoder-output">No decoder run yet.</pre>
+    </section>
     <section class="panel"><div class="section-head"><div><h2>Diagnostics</h2><p>Local deterministic checks; no RF transmission or remote receiver connection.</p></div><button class="secondary" id="runTests">Run self-tests</button></div><ul id="testResults" class="test-list"><li>Tests not yet run.</li></ul></section>
     <section class="panel"><h2>Legacy receiver references</h2><p>These links are retained for continuity. They are external pages, not connected IQ sources.</p><ul class="links"><li><a href="https://rx-tx.info/map-sdr-points" target="_blank" rel="noopener">RX-TX SDR map</a></li><li><a href="http://94.159.134.215:8073/#freq=14215200,mod=usb,sql=-150" target="_blank" rel="noopener">Legacy receiver 1</a></li><li><a href="http://sm2byc.ddns.net:8073/?" target="_blank" rel="noopener">Legacy receiver 2</a></li></ul></section>
   </main>

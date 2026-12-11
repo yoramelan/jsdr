@@ -1,7 +1,6 @@
 import { createSignal } from "./signal-model.js";
 import { analyzeSignal } from "./uase.js";
 import { FrequencyCorrector, ComplexMatchedFilter, GardnerTimingRecovery, designRootRaisedCosine } from "./channelizer.js";
-import { verifyFrameIntegrity } from "./frame-integrity.js";
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const binCenter=(k,m,fs)=>(k<=m/2?k:k-m)*fs/m;

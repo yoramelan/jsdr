@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Browser-based SDR analysis foundation for AURORA/JSDR",
   "scripts": {
-    "test": "node --check src/main.js && node --check src/channelizer.js && node --check src/channel-tracker.js && node --test",
+    "test": "node --check src/main.js && node --check src/channelizer.js && node --check src/channel-tracker.js && node --check src/frame-integrity.js && node --test",
     "serve": "python3 -m http.server 8080"
   },
   "engines": {

@@ -46,6 +46,7 @@ export class PersistentChannelAnalyzer{
  _absoluteCenter(ch,emission){
   const local=wrapFrequency((emission.centerOffsetHz??0)+ch.corrector.offsetHz,this.channelSampleRate);
   const base=binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+local;
+  if(Math.abs(local)<this.channelSampleRate*.35)return base;
   let best=base,bestDistance=Infinity;
   for(const candidate of this.tracks.values()){
    const bins=Math.min((candidate.channelIndex-ch.channelIndex+this.numChannels)%this.numChannels,(ch.channelIndex-candidate.channelIndex+this.numChannels)%this.numChannels);

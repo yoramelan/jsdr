@@ -4,6 +4,7 @@ import { FrequencyCorrector, ComplexMatchedFilter, GardnerTimingRecovery, design
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const binCenter=(k,m,fs)=>(k<=m/2?k:k-m)*fs/m;
+const wrapFrequency=(hz,fs)=>((hz+fs/2)%fs+fs)%fs-fs/2;
 function checkIq(i,q){if(!i||!q||i.length!==q.length)throw new RangeError("Channel I/Q lengths must match");for(let n=0;n<i.length;n++)if(!Number.isFinite(i[n])||!Number.isFinite(q[n]))throw new RangeError("Channel samples must be finite");}
 
 /** Fixed-capacity complex IQ history; snapshots are chronological copies. */
@@ -72,7 +73,7 @@ export class PersistentChannelAnalyzer{
   if(detected){
    ch.missCount=0;ch.hitCount++;const center=binCenter(ch.channelIndex,this.numChannels,this.sampleRate)+(emission.centerOffsetHz??0);
    if(analysis.carrier.coherence>=.55)ch.frequencyEstimateHz=analysis.carrier.offsetHz;
-   ch.corrector.setOffset(ch.corrector.offsetHz+ch.frequencyEstimateHz*this.frequencyUpdate);
+   ch.corrector.setOffset(wrapFrequency(ch.corrector.offsetHz+ch.frequencyEstimateHz*this.frequencyUpdate,this.channelSampleRate));
    const track=this._findTrack(ch,center,snrDb);
    if(track){
     track.absoluteCenterOffsetHz=center;track.confidence=confidence;track.snrDb=snrDb;track.missCount=0;track.lastSeenSample=this.totalInputSamples;
@@ -144,7 +145,7 @@ export class PersistentChannelAnalyzer{
  }
  snapshot(){return [...this.channels.values()].map(ch=>({channelIndex:ch.channelIndex,trackId:ch.trackId??ch.lastTrackId,state:ch.state,bufferedSamples:ch.window.count,bufferCapacity:ch.window.capacity,
   confidenceHistory:this._history(ch.confidenceHistory,ch.historyHead,ch.historyCount),frequencyCorrectionHz:ch.corrector.offsetHz,carrierPhase:ch.corrector.phase,
-  timing:{enabled:Boolean(ch.timingLoop),recoveredSymbols:ch.timingSymbols,estimatedSamplesPerSymbol:ch.timingLoop?.omega??null},synchronization:{...ch.synchronization},lastAnalysis:ch.lastAnalysis}));}
+  timing:{enabled:Boolean(ch.timingLoop),recoveredSymbols:ch.timingSymbols,estimatedSamplesPerSymbol:ch.timingLoop?.omega??null,clockOffsetPpm:ch.timingLoop?.clockOffsetPpm??null,timingErrorRms:ch.timingLoop?.errorPower??null},synchronization:{...ch.synchronization},lastAnalysis:ch.lastAnalysis}));}
  trackSnapshot(){return [...this.tracks.values()].map(t=>({id:t.id,channelIndex:t.channelIndex,absoluteCenterOffsetHz:t.absoluteCenterOffsetHz,confidence:t.confidence,snrDb:t.snrDb,state:t.state,missCount:t.missCount,
   confidenceHistory:this._history(t.confidenceHistory,t.historyHead,t.historyCount),frequencyCorrectionHz:t.frequencyCorrectionHz,carrierPhase:t.carrierPhase,synchronization:{...t.synchronization}}));}
  reset(){for(const ch of this.channels.values()){ch.window.reset();ch.corrector.reset();ch.samplesSinceAnalysis=0;ch.trackId=ch.lastTrackId=null;ch.hitCount=ch.missCount=0;ch.state="searching";ch.lastAnalysis=null;

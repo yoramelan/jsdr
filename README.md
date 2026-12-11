@@ -35,6 +35,32 @@ npm run serve
 
 Open http://localhost:8080. For browsers, serve over HTTP rather than opening index.html with file://.
 
+## Universal signal model and decoder framework
+
+- `src/signal-model.js`: versioned `aurora.signal/1.0` representation with validated complex samples, sample rate, optional RF center frequency, source, timestamp, and metadata.
+- `src/modulation.js`: ranked modulation hypotheses with explicit confidence and supporting signal features. This is heuristic screening, not guaranteed classification or protocol identification.
+- `src/decoder-registry.js`: semantic-versioned decoder API (`1.x`), modulation declarations, enable/disable, capability discovery, execution accounting, and isolated corrupt-result reporting.
+- `src/builtin-decoders.js`: discoverable baseline decoder registry.
+- `src/demodulators.js`: working AM envelope, FM quadrature discriminator, configurable SSB/CW product detectors, non-coherent 2-FSK slicer, coherent BPSK/QPSK slicers, and configured single-symbol OFDM FFT demapper.
+- Decoder outcomes distinguish `decoded`, `unsupported`, `encrypted`, `corrupt`, and `insufficient-data`. An encrypted marker is honored when explicitly supplied in signal metadata; encryption is not inferred from a modulation guess.
+- The browser UI can inspect a loaded IQ capture, show ranked modulation hypotheses and registered capabilities, and invoke a matching baseline decoder.
+
+### Universal decoding roadmap
+
+| Stage | Signal families | Required engineering |
+|---|---|---|
+| 1 · Analog baseline | AM, FM, SSB, CW | Filtering, carrier/BFO control, squelch, audio-rate conversion, tuning and audio validation |
+| 2 · Digital symbols | 2/4-FSK, BPSK, QPSK, 8PSK | Timing recovery, carrier recovery, soft decisions, symbol mapping, framing |
+| 3 · Multicarrier | OFDM | Preamble detection, timing/frequency synchronization, channel estimation, equalization, pilot tracking, FEC |
+| 4 · Protocol families | Broadcast, telemetry, packet radio | Protocol-specific framing, CRC, interleaving, FEC, validated parsers |
+| 5 · Media/data | Digital voice, image, facsimile | Codec implementations, image reconstruction, robust metadata and file validation |
+| 6 · Specialized sources | Satellite and wideband signals | Doppler correction, ephemeris/source integration, channelization, documented receiver adapters |
+| 7 · Expansion | New and proprietary-but-authorized formats | Versioned decoder plugins, test vectors, capability manifests and reproducible conformance tests |
+
+**Implemented is not the same as production-complete:** current BPSK/QPSK and FSK modules are symbol slicers that require externally supplied timing/carrier assumptions. The OFDM module demaps one configured FFT symbol and does not implement synchronization, equalization or FEC. SSB/CW product detectors require operator-supplied oscillator settings. No full digital voice, image, broadcast, satellite or telemetry protocol stacks are included yet.
+
+Decoder plugins execute in-process; the registry validates API compatibility and result shape but is not a security sandbox. Only decode signals you are legally authorized to receive and analyze. No encryption bypass or private-communications interception is implemented.
+
 ## Signal and receiver limitations
 
 This application analyzes IQ samples supplied by the user or a registered adapter. It does **not** currently tune physical RF hardware, provide an RF front end, demodulate voice, decode digital protocols, or fetch arbitrary remote SDR streams.

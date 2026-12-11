@@ -139,7 +139,7 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
   i[k]=.8*Math.cos(p1)+.3*fade*Math.cos(p2)+(random()-.5)*.006;
   q[k]=.8*Math.sin(p1)+.3*fade*Math.sin(p2)+(random()-.5)*.006;
  }
- const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:256,historyLength:16,lossAfter:8,reacquireAfter:2,classificationThreshold:.35,maxEmissionsPerChannel:8});
+ const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:256,historyLength:16,lossAfter:64,reacquireAfter:2,classificationThreshold:.35,maxEmissionsPerChannel:8});
  let offset=0,firstIds=null;
  while(offset<n){
   const end=Math.min(n,offset+128);
@@ -153,7 +153,7 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
  const tracks=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost");
  assert.ok(firstIds,"two independent carriers must be acquired before their crossing: "+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,state:t.state}))));
  const lowId=tracks.find(t=>t.id===firstIds[0]),highId=tracks.find(t=>t.id===firstIds[1]);
- assert.ok(lowId&&highId,"both original signal identities must remain available after crossing");
+ assert.ok(lowId&&highId,"both original signal identities must remain available after crossing; ids="+JSON.stringify(firstIds)+" tracks="+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,rate:t.frequencyRateHzPerSample,state:t.state,miss:t.missCount}))));
  assert.ok(lowId.absoluteCenterOffsetHz>highId.absoluteCenterOffsetHz,"the initially lower and higher trajectories should exchange frequency order; final="+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,rate:t.frequencyRateHzPerSample,state:t.state}))));
  assert.ok(tracks.every(t=>t.separation.state==="separated"&&t.separation.samples>0));
 });

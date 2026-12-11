@@ -82,7 +82,7 @@ export class BrowserAudioInputBridge {
     this.stream = this.context = this.source = this.captureNode = this.workerBridge = this.pipeline = null;
     this.pullTimer = null; this.onFrames = this.onError = this.onOverflow = null;
     this._starting = false; this._generation = 0; this._running = false; this._pullPending = false;
-    this._droppedSamples = 0; this._acceptedSamples = 0; this._framesEmitted = 0; this._blocksReceived = 0;
+    this._droppedSamples = 0; this._captureEpoch = 0; this._acceptedSamples = 0; this._framesEmitted = 0; this._blocksReceived = 0;
     this._processingLatencyMs = 0; this._roundTripLatencyMs = 0; this._fallback = false;
   }
   get running() { return this._running && Boolean(this.stream); }
@@ -100,6 +100,7 @@ export class BrowserAudioInputBridge {
     this.onFrames?.(frames, { ...this.snapshot(), ...metrics, source: "microphone-audio", signalType: "real-audio-baseband" });
   }
   _handleSamples(message) {
+    if (message.epoch !== undefined && message.epoch !== this._captureEpoch) return;
     this._pullPending = false;
     if (!this.running) return;
     this._workletBuffered = message.bufferedSamples;
@@ -133,7 +134,7 @@ export class BrowserAudioInputBridge {
     if (!this.running || this._pullPending) return;
     if (this.workerBridge && !this.workerBridge.canAccept) return;
     this._pullPending = true;
-    this.captureNode.port.postMessage({ type: "pull", maxSamples: this.pullSize });
+    this.captureNode.port.postMessage({ type: "pull", epoch: this._captureEpoch, maxSamples: this.pullSize });
   }
   async start({ onFrames, onError, onOverflow } = {}) {
     if (this.running || this._starting) throw new Error("Audio input is already active or starting");
@@ -207,8 +208,10 @@ export class BrowserAudioInputBridge {
   reset() {
     this._droppedSamples = this._acceptedSamples = this._framesEmitted = this._blocksReceived = 0;
     this._processingLatencyMs = this._roundTripLatencyMs = 0;
-    this.workerBridge?.reset(); this.pipeline?.reset();
-    this.captureNode?.port.postMessage({ type: "reset" });
+    this.workerBridge?.reset();
+    if (this.pipeline) { this.pipeline.reset(); this.pipeline.start(); }
+    this._captureEpoch++; this._pullPending = false;
+    this.captureNode?.port.postMessage({ type: "reset", epoch: this._captureEpoch });
     this._workletBuffered = 0;
     return this.snapshot();
   }

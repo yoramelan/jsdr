@@ -33,11 +33,11 @@ export function generateMovingSignalBlock({startSample=0,sampleCount,sampleRate=
 }
 
 /** Bounded deterministic sweep runner; consumes arbitrary block sizes and retries PFB backpressure. */
-export function runMovingSignalBlocks({channelizer,analyzer,sampleCount,blockSizes=[257,1021,73,509],signal={}}={}){
- if(!channelizer||!analyzer||!Number.isSafeInteger(sampleCount)||sampleCount<0||!Array.isArray(blockSizes)||!blockSizes.length||blockSizes.some(n=>!Number.isSafeInteger(n)||n<1))throw new TypeError("Invalid moving-signal runner configuration");
- let sample=0,block=0,accepted=0,channelSamples=0;const updates=[];
- while(sample<sampleCount){
-  const count=Math.min(blockSizes[block++%blockSizes.length],sampleCount-sample);
+export function runMovingSignalBlocks({channelizer,analyzer,sampleCount,startSample=0,blockSizes=[257,1021,73,509],signal={}}={}){
+ if(!channelizer||!analyzer||!Number.isSafeInteger(sampleCount)||sampleCount<0||!Number.isSafeInteger(startSample)||startSample<0||!Array.isArray(blockSizes)||!blockSizes.length||blockSizes.some(n=>!Number.isSafeInteger(n)||n<1))throw new TypeError("Invalid moving-signal runner configuration");
+ let sample=startSample,block=0,accepted=0,channelSamples=0;const endSample=startSample+sampleCount,updates=[];
+ while(sample<endSample){
+  const count=Math.min(blockSizes[block++%blockSizes.length],endSample-sample);
   const vector=generateMovingSignalBlock({...signal,startSample:sample,sampleCount:count,sampleRate:channelizer.sampleRate});
   let offset=0;
   while(offset<count){

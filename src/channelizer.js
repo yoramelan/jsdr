@@ -39,7 +39,7 @@ function signedChannelOffset(index,numChannels,sampleRate){
  * Input history, partial decimation phase and output work are fixed/bounded.
  */
 export class PolyphaseChannelizer{
- constructor(sampleRate,{numChannels=8,tapsPerPhase=12,prototypeTaps=null,channels=null,maxFramesPerPush=64}={}){
+ constructor(sampleRate,{numChannels=8,tapsPerPhase=16,prototypeTaps=null,channels=null,maxFramesPerPush=64}={}){
   if(!Number.isFinite(sampleRate)||sampleRate<=0)throw new RangeError("sampleRate must be positive");
   if(!isPowerOfTwo(numChannels)||numChannels<4)throw new RangeError("numChannels must be a power of two >= 4");
   if(!Number.isSafeInteger(maxFramesPerPush)||maxFramesPerPush<1)throw new RangeError("maxFramesPerPush must be positive");

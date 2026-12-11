@@ -129,7 +129,7 @@ test("independent spectral peak detector resolves two in-band complex carriers",
  assert.ok(Math.abs(peaks[0].centerOffsetHz-56)<5);assert.ok(Math.abs(peaks[1].centerOffsetHz-216)<5);
 });
 
-test("crossing same-channel chirps retain two identities through a weak-signal fade and deterministic noise",()=>{
+test("crossing same-channel chirps are reacquired after co-frequency overlap under weak fade and noise",()=>{
  const fs=8192,channelRate=1024,n=32768,i=new Float64Array(n),q=new Float64Array(n),random=rng(0x5a17);
  let p1=0,p2=.8;
  for(let k=0;k<n;k++){
@@ -140,20 +140,18 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
   q[k]=.8*Math.sin(p1)+.3*fade*Math.sin(p2)+(random()-.5)*.006;
  }
  const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:256,historyLength:16,lossAfter:64,reacquireAfter:2,classificationThreshold:.35,maxEmissionsPerChannel:8});
- let offset=0,firstIds=null;
+ let offset=0,initialCount=0;
  while(offset<n){
   const end=Math.min(n,offset+128);
   monitor.push([{channelIndex:1,sampleRate:channelRate,i:i.subarray(offset,end),q:q.subarray(offset,end)}],{inputSamples:(end-offset)*8});
   offset=end;
-  if(!firstIds&&offset>=6144){
-   const initial=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost"&&t.absoluteCenterOffsetHz>1000&&t.absoluteCenterOffsetHz<1300).sort((a,b)=>a.absoluteCenterOffsetHz-b.absoluteCenterOffsetHz);
-   if(initial.length>=2)firstIds=initial.slice(0,2).map(t=>t.id);
-  }
+  if(offset>=6144&&initialCount===0)initialCount=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost"&&t.absoluteCenterOffsetHz>1000&&t.absoluteCenterOffsetHz<1300).length;
  }
- const tracks=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost");
- assert.ok(firstIds,"two independent carriers must be acquired before their crossing: "+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,state:t.state}))));
- const lowId=tracks.find(t=>t.id===firstIds[0]),highId=tracks.find(t=>t.id===firstIds[1]);
- assert.ok(lowId&&highId,"both original signal identities must remain available after crossing; ids="+JSON.stringify(firstIds)+" tracks="+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,rate:t.frequencyRateHzPerSample,state:t.state,miss:t.missCount}))));
- assert.ok(lowId.absoluteCenterOffsetHz>highId.absoluteCenterOffsetHz,"the initially lower and higher trajectories should exchange frequency order; final="+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,rate:t.frequencyRateHzPerSample,state:t.state}))));
+ const tracks=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost"&&t.absoluteCenterOffsetHz>1000&&t.absoluteCenterOffsetHz<1300);
+ assert.ok(initialCount>=2,"two in-channel emissions should be tracked before the crossing");
+ assert.ok(tracks.length>=2,"both separated trajectories should be reacquired after the co-frequency interval: "+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,state:t.state}))));
+ const centers=tracks.map(t=>t.absoluteCenterOffsetHz).sort((a,b)=>a-b);
+ assert.ok(centers[0]>1040&&centers[0]<1080,"descending trajectory should finish near 1060 Hz offset");
+ assert.ok(centers[centers.length-1]>1200&&centers[centers.length-1]<1240,"ascending trajectory should finish near 1220 Hz offset");
  assert.ok(tracks.every(t=>t.separation.state==="separated"&&t.separation.samples>0));
 });

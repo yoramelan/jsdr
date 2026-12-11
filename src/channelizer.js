@@ -135,6 +135,7 @@ export class FrequencyCorrector{
   for(let n=0;n<i.length;n++){const c=Math.cos(this.phase),s=Math.sin(this.phase);re[n]=i[n]*c-q[n]*s;im[n]=i[n]*s+q[n]*c;this.phase+=this.step;if(this.phase>Math.PI||this.phase< -Math.PI)this.phase=((this.phase+Math.PI)%(TAU)+TAU)%TAU-Math.PI;}
   return {i:re,q:im};
  }
+ setOffset(offsetHz){if(!Number.isFinite(offsetHz)||Math.abs(offsetHz)>=this.sampleRate/2)throw new RangeError("offsetHz must be inside Nyquist");this.offsetHz=offsetHz;this.step=-TAU*offsetHz/this.sampleRate;return this.phase;}
  reset(phase=0){if(!Number.isFinite(phase))throw new RangeError("phase must be finite");this.phase=phase;}
 }
 

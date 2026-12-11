@@ -98,7 +98,7 @@ test("adjacent-bin handoff preserves stable identity, NCO phase and correction",
 });
 
 test("per-channel matched filtering and Gardner state can be configured and retained",()=>{
- const fs=8192,monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:128});
+ const fs=8192,monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:128,timingRecovery:false});
  const configured=monitor.configureTiming(3,180,{proportionalGain:.002,integralGain:.00002});
  assert.equal(configured.channelIndex,3);assert.ok(configured.samplesPerSymbol>2);
  const ch=monitor.channels.get(3),loop=ch.timingLoop;

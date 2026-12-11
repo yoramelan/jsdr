@@ -17,6 +17,7 @@ A browser-first, modular software-defined radio analysis workbench. This reposit
 - Receiver adapter lifecycle contract. The included demo adapter is synthetic and clearly labelled.
 - Plugin registration, enable/disable, execution isolation, and removal.
 - Browser UI for IQ file import, spectrum analysis, and deterministic self-tests.
+- Continuous synthetic streaming workbench with start/stop/reset, phase-continuous arbitrary blocks, calibrated live spectra, bounded occupancy metrics, and backpressure diagnostics.
 - No external runtime dependencies.
 
 ## Run
@@ -51,6 +52,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 - `src/dsp.js`: FFT and spectrum primitives.
 - `src/iq.js`: IQ parsing and validation.
 - `src/receiver.js`: adapter lifecycle and synthetic demonstration source.
+- `src/streaming.js`: deterministic synthetic block source and timer-free streaming session controller.
 - `src/plugins.js`: plugin lifecycle manager.
 - `src/main.js`: browser application.
 - `tests/core.test.js`: deterministic automated tests using Node's built-in test runner.

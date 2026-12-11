@@ -188,7 +188,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 - `src/worker-dsp-bridge.js` and `src/dsp-worker.js`: bounded ordered Worker queue and worker-side calibrated DSP.
 - `src/plugins.js`: plugin lifecycle manager.
 - `src/main.js`: browser application.
-- `tests/core.test.js`, `tests/browser-input.test.js`, `tests/universal-signal.test.js`, `tests/uase.test.js`, `tests/channelizer.test.js`, `tests/channel-tracker.test.js`, `tests/tracking-lab.test.js`, `tests/channel-frames.test.js` and `tests/frame-integrity.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
+- `tests/core.test.js`, `tests/browser-input.test.js`, `tests/universal-signal.test.js`, `tests/uase.test.js`, `tests/channelizer.test.js`, `tests/channel-tracker.test.js`, `tests/tracking-lab.test.js`, `tests/channel-frames.test.js`, `tests/channel-separator.test.js`, `tests/ax25-ui.test.js` and `tests/frame-integrity.test.js`: deterministic DSP, input lifecycle, overflow, worker queue, ordering, and reset tests using Node's built-in test runner.
 
 ## Status
 

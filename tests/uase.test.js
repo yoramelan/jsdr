@@ -93,3 +93,17 @@ test("UASE reports no decoder for noise-only and insufficient captures",()=>{
  assert.equal(result.detection.signalCount,0);assert.equal(result.decoder.state,"unsupported");
  assert.equal(analyzeSignal(tone(32,8192,100),{registry,fftSize:1024}).state,"insufficient-data");
 });
+
+test("UASE refuses decoder selection and synchronization lock for overlapping emissions",()=>{
+ const s=makeIq(8192,8192,k=>{const a=2*Math.PI*512*k/8192,b=2*Math.PI*(-1536)*k/8192;return[.5*Math.cos(a)+.4*Math.cos(b),.5*Math.sin(a)+.4*Math.sin(b)];});
+ const result=analyzeSignal(s,{registry:createDefaultDecoderRegistry(),fftSize:1024,thresholdDb:8,minSnrDb:8});
+ assert.ok(result.detection.signalCount>=2);
+ assert.equal(result.decoder.state,"unsupported");
+ assert.match(result.decoder.reason,/Multiple emissions/);
+ assert.equal(result.synchronization.carrierLocked,false);
+});
+test("UASE validates FFT configuration and handles captures shorter than analysis window",()=>{
+ const s=tone(32,8192,100);
+ assert.equal(analyzeSignal(s,{fftSize:1024}).state,"insufficient-data");
+ assert.throws(()=>analyzeSignal(tone(128,8192,100),{fftSize:32}),/at least 64/);
+});

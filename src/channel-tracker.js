@@ -99,7 +99,7 @@ export class PersistentChannelAnalyzer{
    ch.hitCount=0;ch.missCount++;ch.synchronization.holdover++;
    if(ch.synchronization.holdover>this.lossAfter){ch.synchronization.carrierLocked=false;ch.synchronization.timingLocked=false;ch.synchronization.state="unlocked";}
    else if(ch.synchronization.carrierLocked||ch.synchronization.timingLocked)ch.synchronization.state="holdover";
-   if(ch.trackId){const track=this.tracks.get(ch.trackId);if(track){track.missCount++;if(track.missCount>=this.lossAfter){track.state="lost";ch.state="lost";ch.lastTrackId=track.id;ch.trackId=null;}else ch.state="holdover";}}
+   if(ch.trackId){const track=this.tracks.get(ch.trackId);if(track){track.missCount++;if(track.missCount>=this.lossAfter){track.state="lost";track.reacquireHits=0;ch.state="lost";ch.lastTrackId=track.id;ch.trackId=null;}else ch.state="holdover";}}
    else if(ch.state!=="handoff")ch.state="searching";
   }
   return {channelIndex:ch.channelIndex,trackId:ch.trackId??ch.lastTrackId,state:ch.state,sampleCount:raw.i.length,confidence,snrDb,

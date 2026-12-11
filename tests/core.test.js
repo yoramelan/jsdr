@@ -124,7 +124,7 @@ test("streaming processor is invariant to arbitrary input block boundaries",()=>
       const r=p.push(i.subarray(offset),q.subarray(offset));offset+=r.acceptedSamples;frames.push(...r.frames);
       if(r.acceptedSamples===0&&r.frames.length===0)throw Error("stream made no progress");
     }
-    frames.push(...p.push(new Float64Array(0),new Float64Array(0)).frames);
+    while(p.bufferedSamples>=fftSize)frames.push(...p.push(new Float64Array(0),new Float64Array(0)).frames);
     return frames;
   };
   const whole=run([length]),split=run([1,17,255,3,400,64,2,511,247]);

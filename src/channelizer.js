@@ -176,18 +176,19 @@ export class ComplexMatchedFilter{
 
 /** Bounded Gardner timing loop with linear fractional-delay interpolation and explicit backpressure. */
 export class GardnerTimingRecovery{
- constructor(samplesPerSymbol,{maxBufferedSamples=8192,proportionalGain=.01,integralGain=.0001,initialPhase=0}={}){
+ constructor(samplesPerSymbol,{maxBufferedSamples=8192,proportionalGain=.01,integralGain=.0001,initialPhase=0,maxClockDeviation=.1,errorSmoothing=.2}={}){
   if(!Number.isFinite(samplesPerSymbol)||samplesPerSymbol<=2)throw new RangeError("Gardner recovery requires >2 input samples per symbol");
   if(!Number.isSafeInteger(maxBufferedSamples)||maxBufferedSamples<Math.ceil(samplesPerSymbol*2)+4)throw new RangeError("Timing buffer is too small");
-  for(const [v,n] of [[proportionalGain,"proportionalGain"],[integralGain,"integralGain"],[initialPhase,"initialPhase"]])if(!Number.isFinite(v))throw new RangeError(`${n} must be finite`);
-  if(proportionalGain<0||integralGain<0)throw new RangeError("Loop gains must be non-negative");
+  for(const [v,n] of [[proportionalGain,"proportionalGain"],[integralGain,"integralGain"],[initialPhase,"initialPhase"],[maxClockDeviation,"maxClockDeviation"],[errorSmoothing,"errorSmoothing"]])if(!Number.isFinite(v))throw new RangeError(`${n} must be finite`);
+  if(proportionalGain<0||integralGain<0||initialPhase<0||maxClockDeviation<=0||maxClockDeviation>.25||errorSmoothing<0||errorSmoothing>1)throw new RangeError("Invalid Gardner loop configuration");
   this.nominal=samplesPerSymbol;this.omega=samplesPerSymbol;this.maxBufferedSamples=maxBufferedSamples;
-  this.kp=proportionalGain;this.ki=integralGain;this.nextTime=initialPhase;this.head=0;this.count=0;
+  this.kp=proportionalGain;this.ki=integralGain;this.maxClockDeviation=maxClockDeviation;this.errorSmoothing=errorSmoothing;
+  this.nextTime=initialPhase;this.filteredError=0;this.lastError=0;this.errorPower=0;this.updateCount=0;this.head=0;this.count=0;
   this.bufferI=new Float64Array(maxBufferedSamples);this.bufferQ=new Float64Array(maxBufferedSamples);this.totalAcceptedSamples=0;
  }
+ get clockOffsetPpm(){return (this.omega/this.nominal-1)*1e6;}
  _sample(time){
-  const n=Math.floor(time),fraction=time-n;
-  const a=(this.head+n)%this.maxBufferedSamples,b=(a+1)%this.maxBufferedSamples;
+  const n=Math.floor(time),fraction=time-n,a=(this.head+n)%this.maxBufferedSamples,b=(a+1)%this.maxBufferedSamples;
   return [this.bufferI[a]*(1-fraction)+this.bufferI[b]*fraction,this.bufferQ[a]*(1-fraction)+this.bufferQ[b]*fraction];
  }
  push(i,q){
@@ -198,17 +199,23 @@ export class GardnerTimingRecovery{
   while(this.nextTime+this.omega+1<this.count){
    const early=this._sample(this.nextTime),middle=this._sample(this.nextTime+this.omega/2),late=this._sample(this.nextTime+this.omega);
    const rawError=(early[0]-late[0])*middle[0]+(early[1]-late[1])*middle[1];
-   const error=clamp(rawError/(middle[0]*middle[0]+middle[1]*middle[1]+1e-12),-1,1);
-   oi.push(middle[0]);oq.push(middle[1]);errors.push(error);
-   this.omega=clamp(this.omega+this.ki*error,this.nominal*.9,this.nominal*1.1);
-   this.nextTime+=this.omega+this.kp*error;
+   const energy=middle[0]*middle[0]+middle[1]*middle[1]+1e-12;
+   const error=clamp(rawError/energy,-1,1);
+   this.filteredError+=(error-this.filteredError)*this.errorSmoothing;
+   this.lastError=this.filteredError;this.errorPower+=(this.filteredError*this.filteredError-this.errorPower)*.02;this.updateCount++;
+   oi.push(middle[0]);oq.push(middle[1]);errors.push(this.filteredError);
+   const low=this.nominal*(1-this.maxClockDeviation),high=this.nominal*(1+this.maxClockDeviation);
+   this.omega=clamp(this.omega+this.ki*this.filteredError,low,high);
+   this.nextTime+=this.omega+this.kp*this.filteredError;
   }
   const discard=Math.max(0,Math.min(this.count-2,Math.floor(this.nextTime)-1));
   if(discard){this.head=(this.head+discard)%this.maxBufferedSamples;this.count-=discard;this.nextTime-=discard;}
   return {acceptedSamples:accepted,backpressure:accepted<i.length,i:Float64Array.from(oi),q:Float64Array.from(oq),timingErrors:Float64Array.from(errors),
+   meanAbsoluteTimingError:errors.length?errors.reduce((s,x)=>s+Math.abs(x),0)/errors.length:Math.abs(this.lastError),
+   timingErrorRms:Math.sqrt(this.errorPower),clockOffsetPpm:this.clockOffsetPpm,updates:this.updateCount,
    bufferedSamples:this.count,bufferCapacity:this.maxBufferedSamples,estimatedSamplesPerSymbol:this.omega,totalAcceptedSamples:this.totalAcceptedSamples};
  }
- reset(){this.bufferI.fill(0);this.bufferQ.fill(0);this.head=this.count=this.totalAcceptedSamples=0;this.nextTime=0;this.omega=this.nominal;}
+ reset(){this.bufferI.fill(0);this.bufferQ.fill(0);this.head=this.count=this.totalAcceptedSamples=0;this.nextTime=0;this.omega=this.nominal;this.filteredError=this.lastError=this.errorPower=0;this.updateCount=0;}
 }
 
 /**

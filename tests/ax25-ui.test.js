@@ -12,8 +12,9 @@ function address(callsign,ssid=0,last=false){
 function vector({info="AURORA AX25 TEST",badFcs=false}={}){
  const body=Uint8Array.from([...address("APRS",0,false),...address("N0CALL",7,true),0x03,0xF0,...new TextEncoder().encode(info)]);
  let fcs=crc16X25(body);if(badFcs)fcs^=1;
- const octets=[...body,fcs&255,(fcs>>>8)&255],bits=[];
- for(const byte of octets)for(let bit=0;bit<8;bit++)bits.push((byte>>>bit)&1);
+ const bits=[];
+ for(const byte of body)for(let bit=0;bit<8;bit++)bits.push((byte>>>bit)&1);
+ for(let bit=15;bit>=0;bit--)bits.push((fcs>>>bit)&1);
  const stuffed=[];let ones=0;
  for(const bit of bits){stuffed.push(bit);if(bit){ones++;if(ones===5){stuffed.push(0);ones=0;}}else ones=0;}
  const flag=[0,1,1,1,1,1,1,0];

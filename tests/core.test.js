@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fft, isPowerOfTwo, processIqChunks, spectrum, windowCoefficients } from "../src/dsp.js";
+import { fft, isPowerOfTwo, processIqChunks, spectrum, StreamingIqProcessor, windowCoefficients } from "../src/dsp.js";
 import { parseIqBinary, parseIqText } from "../src/iq.js";
 import { PluginManager } from "../src/plugins.js";
 import { ReceiverManager, createSyntheticAdapter } from "../src/receiver.js";
@@ -104,4 +104,74 @@ test("plugin manager isolates failures and unregisters plugins",async()=>{
   const manager=new PluginManager();manager.register({id:"ok",process:x=>x+1});manager.register({id:"bad",process(){throw Error("boom");}});
   const results=await manager.run(2);assert.deepEqual(results.map(x=>x.ok),[true,false]);assert.equal(manager.list().find(x=>x.id==="bad").errors,1);
   assert.equal(manager.unregister("ok"),true);assert.equal(manager.list().length,1);
+});
+
+test("streaming processor is invariant to arbitrary input block boundaries",()=>{
+  const length=1500,fftSize=256,hopSize=96,rate=48000,i=new Float64Array(length),q=new Float64Array(length);
+  for(let n=0;n<length;n++){i[n]=.7*Math.cos(2*Math.PI*37*n/fftSize);q[n]=.7*Math.sin(2*Math.PI*37*n/fftSize);}
+  const run=(parts)=>{
+    const p=new StreamingIqProcessor(rate,{fftSize,hopSize,maxBufferedSamples:512,maxFramesPerPush:3,window:"hann"});
+    const frames=[];let offset=0;
+    for(const size of parts){
+      let end=Math.min(length,offset+size);
+      while(offset<end){
+        const result=p.push(i.subarray(offset,end),q.subarray(offset,end));
+        offset+=result.acceptedSamples;frames.push(...result.frames);
+        if(result.acceptedSamples===0 && result.frames.length===0)throw Error("stream made no progress");
+      }
+    }
+    while(offset<length){
+      const r=p.push(i.subarray(offset),q.subarray(offset));offset+=r.acceptedSamples;frames.push(...r.frames);
+      if(r.acceptedSamples===0&&r.frames.length===0)throw Error("stream made no progress");
+    }
+    frames.push(...p.push(new Float64Array(0),new Float64Array(0)).frames);
+    return frames;
+  };
+  const whole=run([length]),split=run([1,17,255,3,400,64,2,511,247]);
+  assert.equal(split.length,whole.length);
+  for(let n=0;n<whole.length;n++){
+    assert.equal(split[n].startSample,whole[n].startSample);
+    assert.deepEqual(split[n].spectrum.powerDbfs,whole[n].spectrum.powerDbfs);
+  }
+});
+test("streaming processor preserves overlapping samples and frame timestamps",()=>{
+  const p=new StreamingIqProcessor(8,{fftSize:8,hopSize:3,maxBufferedSamples:12,maxFramesPerPush:8,window:"rect"});
+  const i=Float64Array.from({length:14},(_,n)=>n),q=new Float64Array(14);
+  const a=p.push(i.subarray(0,5),q.subarray(0,5));assert.equal(a.frames.length,0);
+  const b=p.push(i.subarray(5),q.subarray(5));
+  assert.deepEqual(b.frames.map(f=>f.startSample),[0,3,6]);
+  assert.equal(b.frames[0].centerTimeSeconds,.5);
+  assert.equal(b.frames[2].spectrum.fftSize,8);
+  assert.equal(p.bufferedSamples,5);
+});
+test("streaming processor applies backpressure without dropping input and bounds its ring",()=>{
+  const p=new StreamingIqProcessor(10,{fftSize:8,hopSize:4,maxBufferedSamples:16,maxFramesPerPush:1,window:"rect"});
+  const i=Float64Array.from({length:40},(_,n)=>n),q=new Float64Array(40);
+  let offset=0,frames=[];
+  let r=p.push(i,q);offset+=r.acceptedSamples;frames.push(...r.frames);
+  assert.equal(r.backpressure,true);assert.equal(r.acceptedSamples,16);assert.ok(r.bufferedSamples<=16);
+  while(offset<i.length){
+    r=p.push(new Float64Array(0),new Float64Array(0));frames.push(...r.frames);
+    r=p.push(i.subarray(offset),q.subarray(offset));offset+=r.acceptedSamples;frames.push(...r.frames);
+    assert.ok(r.bufferedSamples<=16);
+    if(r.acceptedSamples===0&&r.frames.length===0)throw Error("backpressure stalled");
+  }
+  while(p.bufferedSamples>=8){r=p.push(new Float64Array(0),new Float64Array(0));frames.push(...r.frames);}
+  assert.equal(p.totalAcceptedSamples,40);assert.deepEqual(frames.map(f=>f.startSample),[0,4,8,12,16,20,24,28,32]);
+});
+test("streaming processor reset clears overlap, counters and restarts sample numbering",()=>{
+  const p=new StreamingIqProcessor(100,{fftSize:8,hopSize:4,maxBufferedSamples:16,window:"rect"});
+  const i=Float64Array.from({length:6},(_,n)=>n),q=new Float64Array(6);
+  p.push(i,q);assert.equal(p.bufferedSamples,6);assert.equal(p.totalAcceptedSamples,6);
+  p.reset();assert.equal(p.bufferedSamples,0);assert.equal(p.totalAcceptedSamples,0);assert.equal(p.framesEmitted,0);
+  const r=p.push(Float64Array.from({length:8},(_,n)=>n+20),new Float64Array(8));
+  assert.equal(r.frames[0].startSample,0);assert.equal(p.framesEmitted,1);
+});
+test("streaming processor validates block pairs and configuration",()=>{
+  assert.throws(()=>new StreamingIqProcessor(0),/Sample rate/);
+  assert.throws(()=>new StreamingIqProcessor(1,{fftSize:12}),/power of two/);
+  assert.throws(()=>new StreamingIqProcessor(1,{fftSize:8,maxBufferedSamples:7}),/at least fftSize/);
+  const p=new StreamingIqProcessor(1,{fftSize:8});
+  assert.throws(()=>p.push([1,2],[1]),/equal lengths/);
+  assert.throws(()=>p.push([1,NaN],[0,0]),/non-finite/);
 });

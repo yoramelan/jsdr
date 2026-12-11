@@ -38,7 +38,7 @@ export class StreamingIqSession {
     blockSize = 256,
     maxBufferedSamples = fftSize * 2,
     maxFramesPerPush = 4,
-    frequencyHz = sampleRate / fftSize * 37,
+    frequencyHz = sampleRate / fftSize * Math.min(37, Math.max(1, Math.floor(fftSize / 4))),
     amplitude = 0.7,
     window = "hann"
   } = {}) {

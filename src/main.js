@@ -155,7 +155,7 @@ function renderLiveChannelTracking(){
   if(!liveChannelAnalyzer)return;
   const tracks=liveChannelAnalyzer.trackSnapshot();
   const active=tracks.filter(t=>t.state!=="lost");
-  const rows=active.map(t=>`#${t.id} · CH ${t.channelIndex} · ${t.state} · ${(t.confidence*100).toFixed(0)}% · ${Number.isFinite(t.snrDb)?t.snrDb.toFixed(1)+" dB":"SNR —"} · ${t.synchronization.state}`);
+  const rows=active.map(t=>`#${t.id} · CH ${t.channelIndex} · ${Number.isFinite(t.absoluteCenterOffsetHz)?t.absoluteCenterOffsetHz.toFixed(1)+" Hz":"RF —"} · ${t.state} · ${(t.confidence*100).toFixed(0)}% [${t.confidenceHistory.map(v=>Math.round(v*100)).join("/")}] · ${Number.isFinite(t.snrDb)?t.snrDb.toFixed(1)+" dB":"SNR —"} · ${t.synchronization.state}`);
   const lost=tracks.filter(t=>t.state==="lost").length;
   $("channelizerOutput").textContent=`LIVE CHANNEL TRACKING · ${tracks.length} track(s) · ${active.length} active/reacquiring · ${lost} lost · ${liveChannelizedSamples.toLocaleString()} channel samples · bounded IQ ${liveChannelAnalyzer.snapshot().reduce((n,ch)=>n+ch.bufferedSamples,0).toLocaleString()}/${8*4096} samples\n${rows.length?rows.join("\n"):"No channel has met UASE detection thresholds."}\nDecoder status is a registry capability only; no protocol frame integrity is asserted.`;
 }

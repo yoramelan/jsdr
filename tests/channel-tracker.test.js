@@ -140,14 +140,21 @@ test("crossing same-channel chirps retain two identities through a weak-signal f
   q[k]=.8*Math.sin(p1)+.3*fade*Math.sin(p2)+(random()-.5)*.006;
  }
  const bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:64});
- const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:256,historyLength:16,lossAfter:6,reacquireAfter:2,classificationThreshold:.35,maxEmissionsPerChannel:8});
- let offset=0,firstIds=null;
- for(const size of [13,251,1024,57,509,31]){
-  while(offset<n){const end=Math.min(n,offset+size);let pos=offset;while(pos<end){const r=bank.push(i.subarray(pos,end),q.subarray(pos,end));pos+=r.acceptedSamples;monitor.push(r.channels,{inputSamples:r.acceptedSamples});if(!r.acceptedSamples)throw Error("crossing-signal PFB stalled");}offset=end;if(offset>=n)break;}
-  if(offset>=n)break;
+ const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:128,fftSize:256,historyLength:16,lossAfter:8,reacquireAfter:2,classificationThreshold:.35,maxEmissionsPerChannel:8});
+ let offset=0,chunk=0,firstIds=null;const sizes=[13,251,1024,57,509,31];
+ while(offset<n){
+  const end=Math.min(n,offset+sizes[chunk++%sizes.length]);let pos=offset;
+  while(pos<end){const r=bank.push(i.subarray(pos,end),q.subarray(pos,end));pos+=r.acceptedSamples;monitor.push(r.channels,{inputSamples:r.acceptedSamples});if(!r.acceptedSamples)throw Error("crossing-signal PFB stalled");}
+  offset=end;
+  if(!firstIds&&offset>=4096){
+   const initial=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost").sort((a,b)=>a.absoluteCenterOffsetHz-b.absoluteCenterOffsetHz);
+   if(initial.length>=2)firstIds=initial.slice(0,2).map(t=>t.id);
+  }
  }
- const tracks=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost").sort((a,b)=>a.absoluteCenterOffsetHz-b.absoluteCenterOffsetHz);
- assert.ok(tracks.length>=2,"two in-channel tracks should survive the crossing: "+JSON.stringify(monitor.trackSnapshot().map(t=>({id:t.id,ch:t.channelIndex,center:t.absoluteCenterOffsetHz,state:t.state,rate:t.frequencyRateHzPerSample}))));
- assert.ok(tracks.some(t=>t.separation.state==="separated"));
- assert.ok(tracks.every(t=>Number.isFinite(t.absoluteCenterOffsetHz)&&t.separation.samples>0));
+ const tracks=monitor.trackSnapshot().filter(t=>t.channelIndex===1&&t.state!=="lost");
+ assert.ok(firstIds,"two independent carriers must be acquired before their crossing: "+JSON.stringify(tracks.map(t=>({id:t.id,center:t.absoluteCenterOffsetHz,state:t.state}))));
+ const lowId=tracks.find(t=>t.id===firstIds[0]),highId=tracks.find(t=>t.id===firstIds[1]);
+ assert.ok(lowId&&highId,"both original signal identities must remain available after crossing");
+ assert.ok(lowId.absoluteCenterOffsetHz>highId.absoluteCenterOffsetHz,"the initially lower and higher trajectories should exchange frequency order");
+ assert.ok(tracks.every(t=>t.separation.state==="separated"&&t.separation.samples>0));
 });

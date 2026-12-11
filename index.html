@@ -18,13 +18,18 @@
     </section>
     <section class="panel stream-panel">
       <div class="section-head"><div><h2>Continuous streaming test</h2><p>Deterministic synthetic complex IQ · phase continuous across blocks · not a live RF receiver.</p></div><span class="pill" id="streamState">STOPPED</span></div>
-      <div class="actions stream-actions"><button id="streamStart">Start stream</button><button class="secondary" id="streamStop">Stop</button><button class="secondary" id="streamReset">Reset</button></div>
+      <div class="input-bridge-controls">
+        <label for="inputSource">Streaming source</label>
+        <select id="inputSource"><option value="synthetic">Synthetic IQ test source</option><option value="microphone">Live microphone / line audio</option><option value="iq-file">Imported complex IQ file</option></select>
+        <div class="actions stream-actions"><button id="streamStart">Start selected source</button><button class="secondary" id="streamStop">Stop</button><button class="secondary" id="streamReset">Reset</button></div>
+      </div>
+      <p class="source-warning">Microphone capture is real audio baseband (Q=0), not RF IQ. IQ-file mode requires a successfully imported complex-IQ file. Browser permission is requested only when starting microphone capture.</p>
       <div class="stream-metrics">
         <div><span>Buffer occupancy</span><strong id="streamBuffer">0 / 2048 samples</strong></div>
         <div><span>Accepted samples</span><strong id="streamAccepted">0</strong></div>
         <div><span>FFT frames</span><strong id="streamFrames">0</strong></div>
         <div><span>Backpressure events</span><strong id="streamBackpressure">0</strong></div>
-        <div><span>Blocks generated</span><strong id="streamBlocks">0</strong></div>
+        <div><span>Blocks received</span><strong id="streamBlocks">0</strong></div><div><span>Input type</span><strong id="streamKind">—</strong></div>
         <div><span>Latest stream peak</span><strong id="streamPeak">Peak: —</strong></div>
       </div>
     </section>

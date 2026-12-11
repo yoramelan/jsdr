@@ -5,7 +5,7 @@ import { parseIqBinary, parseIqText, readIqFile } from "./iq.js";
 import { PluginManager } from "./plugins.js";
 import { createSyntheticAdapter, ReceiverManager } from "./receiver.js";
 import { createSignal } from "./signal-model.js";
-import { recognizeModulation } from "./modulation.js";
+import { analyzeSignal, detectSpectrum } from "./uase.js";
 import { createDefaultDecoderRegistry } from "./builtin-decoders.js";
 
 const $ = id => document.getElementById(id);
@@ -52,16 +52,18 @@ $("inspectSignal").addEventListener("click", async () => {
   if (!state.iq) { $("signalAssessment").textContent = "No IQ samples loaded."; return; }
   try {
     const signal = createSignal({ ...state.iq, source: state.source });
-    const assessment = recognizeModulation(signal);
+    const analysis = analyzeSignal(signal, { registry: decoderRegistry, fftSize: Math.min(1024, 2 ** Math.floor(Math.log2(signal.i.length))) });
+    const assessment = analysis.modulation;
     const top = assessment.candidates.slice(0, 4).map(x => `${x.modulation} ${(x.confidence * 100).toFixed(0)}%`).join(" · ");
-    $("signalAssessment").textContent = `Hypothesis: ${assessment.modulation} · confidence ${(assessment.confidence * 100).toFixed(0)}% · ${assessment.reason}${top ? ` · Candidates: ${top}` : ""}`;
+    const emissions = analysis.detection.signals.map(x => `${(x.centerOffsetHz / 1000).toFixed(2)} kHz / ${(x.bandwidthHz / 1000).toFixed(2)} kHz / SNR ${x.snrDb.toFixed(1)} dB`).join(" | ");
+    $("signalAssessment").textContent = `Emissions: ${analysis.detection.signalCount} · Noise floor ${analysis.detection.noiseFloorDb.toFixed(1)} dB · Modulation: ${assessment.modulation} (${(assessment.confidence * 100).toFixed(0)}%) · Carrier offset ${analysis.carrier.offsetHz.toFixed(1)} Hz · Symbol-rate candidate ${analysis.timing.symbolRateHz ?? "unknown"} Hz · ${analysis.synchronization.carrierLocked ? "carrier coherent" : "carrier not locked"}${emissions ? ` · ${emissions}` : ""}${top ? ` · Candidates: ${top}` : ""}`;
     const capabilities = decoderRegistry.discover();
     $("decoderCapabilities").textContent = `Installed decoders: ${capabilities.map(x => `${x.name} [${x.modulation}]`).join(" · ")}`;
-    const match = capabilities.find(x => x.modulation === assessment.modulation);
-    if (!match) {
-      $("decoderOutput").textContent = `UNSUPPORTED · No installed decoder matches ${assessment.modulation}. Signal samples and assessment remain available.`;
+    if (analysis.decoder.state !== "candidate") {
+      $("decoderOutput").textContent = `UNSUPPORTED / NOT SELECTED · ${analysis.decoder.reason}. No protocol decode is claimed.`;
       return;
     }
+    const match = capabilities.find(x => x.id === analysis.decoder.id);
     const result = await decoderRegistry.decode(match.id, signal);
     const length = result.audio?.length ?? result.bits?.length ?? 0;
     $("decoderOutput").textContent = `${result.state.toUpperCase()} · ${match.name} · ${length.toLocaleString()} output values · confidence ${result.confidence ?? "n/a"} · ${result.method ?? result.reason ?? ""}`;
@@ -118,6 +120,8 @@ function drawFrames(frames, kind, sampleRate) {
   const latest = frames.at(-1);
   if (!latest) return;
   draw(latest.spectrum);
+  const live = detectSpectrum(latest.spectrum, { thresholdDb: 8, minSnrDb: 6 });
+  $("signalAssessment").textContent = `LIVE SPECTRUM · ${live.signals.length} detected emission(s) · noise floor ${live.noiseFloorDb.toFixed(1)} dB · spectral screening only (IQ required for cyclic analysis and modulation classification)`;
   $("streamPeak").textContent = $("peak").textContent;
   $("sampleInfo").textContent = `${kind} · ${latest.startSample.toLocaleString()} frame start · ${sampleRate.toLocaleString()} samples/s`;
   $("source").textContent = kind;

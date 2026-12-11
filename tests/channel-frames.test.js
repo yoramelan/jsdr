@@ -13,7 +13,7 @@ test("per-channel frame collector verifies CRC only from parser-supplied bytes a
 });
 test("missing parser checksum stays unverified and mismatches fail",()=>{
  const collector=new ChannelFrameCollector();collector.registerParser(1,()=>[
-  {bytes:payload},{bytes:payload,expectedCrc:crc32Ieee(payload)^1,algorithm:"crc32-ieee"}]);
+  {bytes:payload},{bytes:payload,expectedCrc:(crc32Ieee(payload)^1)>>>0,algorithm:"crc32-ieee"}]);
  const reports=collector.push(1,{});assert.deepEqual(reports.map(x=>x.state),["unverified","failed"]);
 });
 test("frame queues and frame byte lengths are bounded per channel",()=>{

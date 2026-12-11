@@ -24,9 +24,9 @@ test("CRC-16/X-25 matches the published 123456789 check value",()=>{
 });
 test("AX.25 UI parser handles bit stuffing and split blocks, then collector verifies actual FCS",()=>{
  const bits=vector(),parser=new Ax25UiFrameParser(),collector=new ChannelFrameCollector({maxChannels:4});
- collector.registerParser(1,({bits})=>parser.push(bits),{id:"ax25-ui-v2.2"});
+ collector.registerParser(1,({bits})=>parser.push(bits),{id:"ax25-ui-v2.2",inputType:"demodulated-bits"});
  let frames=[];
- for(let n=0;n<bits.length;){const end=Math.min(bits.length,n+13);frames.push(...collector.push(1,{bits:bits.subarray(n,end)}));n=end;}
+ for(let n=0;n<bits.length;){const end=Math.min(bits.length,n+13);frames.push(...collector.pushBits(1,bits.subarray(n,end)));n=end;}
  assert.equal(frames.length,1);assert.equal(frames[0].state,"verified");
  const record=collector.drain(1)[0];assert.equal(record.metadata.protocol,"AX.25");assert.equal(record.metadata.frameType,"UI");
  assert.equal(record.metadata.destination.callsign,"APRS");assert.equal(record.metadata.source.callsign,"N0CALL");assert.equal(record.metadata.source.ssid,7);
@@ -35,8 +35,8 @@ test("AX.25 UI parser handles bit stuffing and split blocks, then collector veri
 });
 test("AX.25 parser passes mismatched received FCS to collector as failed, never repairs it",()=>{
  const parser=new Ax25UiFrameParser(),collector=new ChannelFrameCollector({maxChannels:2});
- collector.registerParser(0,({bits})=>parser.push(bits));
- const reports=collector.push(0,{bits:vector({badFcs:true})});
+ collector.registerParser(0,({bits})=>parser.push(bits),{inputType:"demodulated-bits"});
+ const reports=collector.pushBits(0,vector({badFcs:true}));
  assert.equal(reports.length,1);assert.equal(reports[0].state,"failed");
  assert.equal(collector.drain(0)[0].integrity.fec.state,"unsupported");
 });

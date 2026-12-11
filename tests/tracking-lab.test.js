@@ -7,7 +7,8 @@ import { generateMovingSignalBlock, runMovingSignalBlocks } from "../src/trackin
 test("moving sweep crosses a real PFB boundary and triggers automatic stable-ID handoff",()=>{
  const fs=8192,bank=new PolyphaseChannelizer(fs,{numChannels:8,tapsPerPhase:20,maxFramesPerPush:64});
  const monitor=new PersistentChannelAnalyzer(fs,{numChannels:8,windowSize:512,analysisHop:64,fftSize:128,historyLength:16,
-  lossAfter:3,reacquireAfter:2,handoffAfter:2,handoffMarginDb:1.5,classificationThreshold:.4});
+  lossAfter:3,reacquireAfter:2,handoffAfter:2,handoffMarginDb:1.5,classificationThreshold:.4,timingRecovery:false});
+ monitor.configureTiming(1,128);
  const result=runMovingSignalBlocks({channelizer:bank,analyzer:monitor,sampleCount:32768,blockSizes:[1,19,257,1021,73,509],
   signal:{startFrequencyHz:1280,sweepHzPerSecond:180,amplitude:.85,noiseRms:.001,seed:77}});
  assert.equal(result.sampleCount,32768);
@@ -15,6 +16,8 @@ test("moving sweep crosses a real PFB boundary and triggers automatic stable-ID 
   `the live PFB/UASE path must hand channel 1 to 2; events=${JSON.stringify(result.handoffs)} tracks=${JSON.stringify(result.tracks.map(x=>({id:x.id,ch:x.channelIndex,state:x.state,center:x.absoluteCenterOffsetHz,snr:x.snrDb,miss:x.missCount})))} detections=${JSON.stringify(result.updates.filter(x=>x.confidence>.1).map(x=>({ch:x.channelIndex,state:x.state,center:x.absoluteCenterOffsetHz,snr:x.snrDb,confidence:x.confidence})))}`);
  const automatic=result.handoffs.filter(e=>e.reason==="automatic");
  assert.ok(automatic.every(e=>e.trackId&&Number.isFinite(e.absoluteCenterOffsetHz)));
+ assert.ok(automatic.every(e=>e.timingRetained&&Number.isFinite(e.timingState?.estimatedSamplesPerSymbol)),"automatic handoff must retain the configured timing loop");
+ assert.ok(automatic.every(e=>Math.abs(e.phaseContinuityErrorRad)<1e-12),"automatic handoff must report continuous NCO phase");
  const ids=new Set(automatic.map(e=>e.trackId));assert.ok(ids.size>=1);
 });
 

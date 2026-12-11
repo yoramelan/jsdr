@@ -31,7 +31,7 @@ export class ChannelFrameCollector{
    if(bytes.byteLength>this.maxFrameBytes)throw new RangeError("Parsed frame exceeds maxFrameBytes");
    const algorithm=frame.algorithm??"crc16-ccitt-false";
    const integrity=verifyFrameIntegrity(bytes,{algorithm,expectedCrc:frame.expectedCrc??null});
-   const record=Object.freeze({sequence:this.nextSequence++,channelIndex,parserId:registration.id,bytes,integrity});
+   const record=Object.freeze({sequence:this.nextSequence++,channelIndex,parserId:registration.id,bytes,metadata:frame.metadata??null,integrity});
    if(queue.length>=this.maxFramesPerChannel){queue.shift();counter.dropped++;}
    queue.push(record);counter.received++;
    if(integrity.state==="verified")counter.verified++;else if(integrity.state==="failed")counter.failed++;else counter.unverified++;

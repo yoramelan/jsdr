@@ -71,15 +71,21 @@ function renderStreamMetrics(snapshot) {
   $("streamBackpressure").textContent = snapshot.backpressureEvents?.toLocaleString() ?? "0";
   $("streamBlocks").textContent = (snapshot.blocksGenerated ?? snapshot.blocksReceived).toLocaleString();
   $("streamKind").textContent = snapshot.mode === "audio-baseband" ? "REAL AUDIO · Q=0" : activeKind === "synthetic" ? "SYNTHETIC IQ" : "COMPLEX IQ";
+  $("streamLatency").textContent = snapshot.processingLatencyMs !== undefined ? `${snapshot.processingLatencyMs.toFixed(2)} ms · ${snapshot.processingMode ?? "DSP"}` : "—";
+  $("streamDropped").textContent = (snapshot.droppedSamples ?? 0).toLocaleString();
+  $("streamQueue").textContent = snapshot.pendingBlocks !== undefined ? `${snapshot.pendingBlocks} / ${snapshot.maxPendingBlocks}` : "—";
 }
 function stopStreamTimer() { if (streamTimer !== null) clearInterval(streamTimer); streamTimer = null; }
 async function stopStreaming() {
   stopStreamTimer();
-  if (audioBridge) { const bridge = audioBridge; audioBridge = null; await bridge.stop(); }
+  const bridge = audioBridge;
+  if (bridge) { audioBridge = null; await bridge.stop(); }
   if (streamSession) streamSession.stop();
-  if (activePipeline) activePipeline.stop();
-  if (activePipeline) renderStreamMetrics(activePipeline.snapshot());
+  if (activePipeline && activePipeline !== bridge) activePipeline.stop();
+  if (activePipeline?.snapshot) renderStreamMetrics(activePipeline.snapshot());
+  else if (bridge) renderStreamMetrics(bridge.snapshot());
   else if (streamSession) renderStreamMetrics(streamSession.snapshot());
+  activePipeline = null;
 }
 function drawFrames(frames, kind, sampleRate) {
   const latest = frames.at(-1);
@@ -108,10 +114,11 @@ async function startSelectedStream() {
       audioBridge = new BrowserAudioInputBridge();
       const info = await audioBridge.start({
         onFrames: (frames, metrics) => { renderStreamMetrics(metrics); drawFrames(frames, "LIVE AUDIO · NOT RF IQ", metrics.sampleRate); },
-        onError: error => setStatus(`AUDIO INPUT ERROR · ${error.message}`)
+        onError: error => setStatus(`AUDIO INPUT ERROR · ${error.message}`),
+        onOverflow: metrics => { renderStreamMetrics(metrics); setStatus(`AUDIO OVERRUN · ${metrics.totalDroppedSamples.toLocaleString()} SAMPLES LOST · REDUCE LOAD OR STOP`); }
       });
-      activePipeline = audioBridge.pipeline;
-      renderStreamMetrics(activePipeline.snapshot());
+      activePipeline = audioBridge;
+      renderStreamMetrics(audioBridge.snapshot());
       setStatus(`MICROPHONE ACTIVE · AUDIO BASEBAND · ${info.sampleRate} S/s`);
       return;
     }

@@ -1,0 +1,29 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ComplexEmissionSeparator, measureChannelizerPrototypeResponse } from "../src/channel-separator.js";
+import { designChannelizerPrototype } from "../src/channelizer.js";
+function mix(fs,n,tones,noise=0){const i=new Float64Array(n),q=new Float64Array(n);for(let k=0;k<n;k++){for(const tone of tones){const p=2*Math.PI*tone.frequencyHz*k/fs+tone.phase;i[k]+=tone.amplitude*Math.cos(p);q[k]+=tone.amplitude*Math.sin(p);}if(noise){i[k]+=noise*Math.sin(k*12.9898);q[k]+=noise*Math.cos(k*7.123);}}return {i,q};}
+function rms(i,q,start=0){let p=0;for(let n=start;n<i.length;n++)p+=i[n]*i[n]+q[n]*q[n];return Math.sqrt(p/Math.max(1,i.length-start));}
+test("per-emission mixer and low-pass separates simultaneous tones in one PFB channel",()=>{
+ const fs=1024,signal=mix(fs,8192,[{frequencyHz:120,amplitude:1,phase:.2},{frequencyHz:280,amplitude:.7,phase:1.1}],.002);
+ const branch=new ComplexEmissionSeparator(fs,{centerOffsetHz:120,bandwidthHz:32,taps:65});
+ const out=branch.process(signal.i,signal.q),wanted=rms(out.i,out.q,256);
+ const interferer=mix(fs,8192,[{frequencyHz:280,amplitude:.7,phase:1.1}]);
+ branch.reset();const leakage=branch.process(interferer.i,interferer.q);
+ const leakageRms=rms(leakage.i,leakage.q,256);
+ assert.ok(wanted>leakageRms*8,"wanted "+wanted+", leakage "+leakageRms);
+});
+test("per-emission separator preserves phase and FIR history across arbitrary block boundaries",()=>{
+ const fs=2048,signal=mix(fs,4097,[{frequencyHz:-173,amplitude:.8,phase:.7},{frequencyHz:331,amplitude:.3,phase:1.2}],.001);
+ const a=new ComplexEmissionSeparator(fs,{centerOffsetHz:-173,bandwidthHz:90}),b=new ComplexEmissionSeparator(fs,{centerOffsetHz:-173,bandwidthHz:90});
+ const whole=a.process(signal.i,signal.q);let pos=0,ii=[],qq=[];
+ for(const size of [1,17,255,3,1024,71,2048]){if(pos>=signal.i.length)break;const end=Math.min(signal.i.length,pos+size),r=b.process(signal.i.subarray(pos,end),signal.q.subarray(pos,end));ii.push(...r.i);qq.push(...r.q);pos=end;}
+ if(pos<signal.i.length){const r=b.process(signal.i.subarray(pos),signal.q.subarray(pos));ii.push(...r.i);qq.push(...r.q);}
+ assert.equal(ii.length,whole.i.length);for(let n=0;n<ii.length;n++){assert.ok(Math.abs(ii[n]-whole.i[n])<1e-12);assert.ok(Math.abs(qq[n]-whole.q[n])<1e-12);}
+ assert.equal(b.totalSamples,signal.i.length);assert.equal(b.phase,a.phase);
+});
+test("PFB prototype response calibration reports passband gain, phase and group delay",()=>{
+ const taps=designChannelizerPrototype(8,{tapsPerPhase:20}),center=measureChannelizerPrototypeResponse(taps,0,8192),edge=measureChannelizerPrototypeResponse(taps,480,8192),stop=measureChannelizerPrototypeResponse(taps,900,8192);
+ assert.ok(center.gain>.99&&center.gain<1.01);assert.equal(center.groupDelaySamples,(taps.length-1)/2);
+ assert.ok(edge.gain>stop.gain);assert.ok(Number.isFinite(edge.phaseRad));assert.ok(Number.isFinite(stop.gainDb));
+});

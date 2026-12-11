@@ -283,12 +283,12 @@ $("parseAx25Bits").addEventListener("click",()=>{
  try{
   const channel=Number($("ax25Channel").value),raw=$("ax25Bits").value;
   if(!ax25Parsers.has(channel))throw new Error("Register the AX.25 UI parser for this channel first");
-  if(!/^[01\\s,]*$/.test(raw))throw new Error("Input must contain only 0/1 bits and whitespace or commas");
-  const bits=Uint8Array.from(raw.replace(/[\\s,]/g,""),v=>Number(v));
+  if(!/^[01\s,]*$/.test(raw))throw new Error("Input must contain only 0/1 bits and whitespace or commas");
+  const bits=Uint8Array.from(raw.replace(/[\s,]/g,""),v=>Number(v));
   const result=liveChannelAnalyzer?liveChannelAnalyzer.pushProtocolBits(channel,bits):{frameReports:liveFrameCollector.pushBits(channel,bits)};
   const records=liveFrameCollector.drain(channel);
   const rows=records.map(record=>{const meta=record.metadata??{},payload=meta.information?new TextDecoder().decode(meta.information):"";return `#${record.sequence} ${record.integrity.state.toUpperCase()} · ${meta.source?.callsign??"?"} → ${meta.destination?.callsign??"?"} · PID 0x${(meta.pid??0).toString(16)} · ${payload}`;});
-  $("ax25Output").textContent=`AX.25 UI · ${bits.length} input bits · ${result.frameReports.length} frame(s) · ${rows.length?rows.join("\\n"):"No complete valid UI frame in this input block."}\\nFCS uses CRC-16/X-25. CRC failure is reported, never corrected; FEC is unsupported.`;
+  $("ax25Output").textContent=`AX.25 UI · ${bits.length} input bits · ${result.frameReports.length} frame(s) · ${rows.length?rows.join("\n"):"No complete valid UI frame in this input block."}\nFCS uses CRC-16/X-25. CRC failure is reported, never corrected; FEC is unsupported.`;
  }catch(error){$("ax25Output").textContent=`AX.25 PARSE ERROR · ${error.message}`;}
 });
 $("streamStart").addEventListener("click", () => { void startSelectedStream(); });

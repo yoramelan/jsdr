@@ -77,7 +77,7 @@ The UASE implements a staged, evidence-first signal-identification pipeline info
   - A staged `analyzeSignal()` orchestrator that gates modulation hypotheses and decoder-registry selection on emission detection, confidence threshold and a single isolated emission.
 - Live streaming FFT frames use the same spectrum detector in the browser UI. Imported IQ captures additionally run modulation, cyclic, carrier, timing and decoder-selection analysis.
 - Modulation labels remain hypotheses. Multiple detected emissions are not automatically decoded as one composite signal; isolate/channelize the desired emission first. No demodulation or protocol decode is claimed by detection or cyclostationary evidence alone.
-- `tests/uase.test.js` supplies deterministic known-vector tests for Welch spectra, frequency offsets, separated overlapping emissions, weak emissions in additive noise, noise-only rejection, cyclic autocorrelation, spectral correlation, carrier coherence, envelope-cycle estimation, decoder gating and short/invalid captures.
+- `tests/uase.test.js` and `tests/channelizer.test.js` supplies deterministic known-vector tests for Welch spectra, frequency offsets, separated overlapping emissions, weak emissions in additive noise, noise-only rejection, cyclic autocorrelation, spectral correlation, carrier coherence, envelope-cycle estimation, decoder gating and short/invalid captures.
 
 ### UASE processing sequence
 
@@ -94,6 +94,24 @@ The UASE implements a staged, evidence-first signal-identification pipeline info
 **Important limitations:** this implementation is a CPU reference foundation, not a full wideband channelizer or production spectrum-monitoring receiver. The current SCF routine computes a finite-record cyclic-autocorrelation Fourier slice; it is not a full optimized two-dimensional FFT spectral-correlation surface. Emission grouping is threshold/bin based and can merge adjacent or strongly overlapping signals. Envelope-cycle estimation works only when periodic structure is visible in the amplitude/power envelope; it is not a universal symbol-timing recovery loop. Carrier offset from mean phase increment is meaningful only for a sufficiently dominant, approximately single-component capture. Automatic multi-emission separation, blind timing/carrier recovery, matched-filter banks, full CAF/SCF surfaces and robust soft-demodulation remain future engineering tasks.
 
 The method is grounded in ITU-R SM.1600-3, not an assertion that the Recommendation itself specifies this implementation's code or parameters. See [ITU-R SM.1600-3](https://www.itu.int/rec/R-REC-SM.1600-3-201709-I).
+
+
+## Polyphase FFT channelizer and independent channel analysis
+
+- `src/channelizer.js` implements a bounded-memory, critically sampled complex-IQ polyphase FFT analysis filter bank. A windowed-sinc low-pass prototype is split into (M) polyphase branches; each (M)-sample input interval updates the branch FIRs and an (M)-point FFT produces one complex sample at (F_s/M) for each selected channel.
+- `PolyphaseChannelizer.push(i,q)` accepts arbitrary block lengths, retains FIR history and decimation phase across calls, caps output frames per call, and returns the exact accepted prefix plus `backpressure`. Callers retry the unaccepted suffix. The fixed prototype history and bounded per-call output arrays prevent input-sized internal queues. `reset()` clears history, phase and counters.
+- Channel indices map to equally spaced RF bins over the complex sample-rate span. `selectChannelCandidates()` maps UASE emission detections to their nearest channel center, retains residual frequency offset and ranks duplicate channel assignments by SNR.
+- `FrequencyCorrector` is a phase-continuous complex NCO that mixes a measured residual offset to baseband.
+- `designRootRaisedCosine()` and `ComplexMatchedFilter` provide a normalized RRC FIR and stateful complex filtering across arbitrary blocks.
+- `GardnerTimingRecovery` implements a fractional-delay Gardner timing-error loop with bounded ring buffering, linear interpolation, loop-rate correction, explicit accepted-sample counts and backpressure. It requires more than two input samples per symbol.
+- `analyzeChannelizedCapture()` is the batch reference workflow: detect emissions, select channel bins, channelize, estimate/correct residual carrier offset, optionally apply RRC filtering and timing recovery when a symbol rate is supplied or confidently estimated for PSK, and run UASE/decoder-registry capability selection independently on each channel. Decoder selection remains a hypothesis/capability decision, not a claim that protocol data was recovered.
+- The browser adds a **Channelize IQ** action for loaded captures and runs the same PFB in parallel with synthetic and imported-IQ streaming. Streaming status reports selected channel indices, channel output rate and processed channel samples. Microphone audio remains explicitly excluded from RF channelization because it is real audio baseband with Q=0.
+
+### Channelizer limits
+
+This is a CPU reference implementation of a critically sampled (M)-channel bank. Each channel has nominal output rate (F_s/M), and the prototype's finite transition band means edge-of-channel signals can leak into adjacent channels. Closely spaced or spectrally overlapping emissions that occupy the same channel are not separated by this bank. Channel selection uses nearest-bin mapping; it is not an arbitrary-bandwidth tuner. The carrier estimator is a mean phase-increment estimate and can be biased by modulation or multiple signals. Gardner timing recovery requires a useful samples-per-symbol estimate and a suitable pulse shape; automatic RRC filtering is only enabled when the evidence supports a PSK timing candidate. It is not a universal symbol synchronizer. No new protocol decoder, encryption handling or CRC/FEC verification is implied.
+
+The PFB structure follows the standard analysis-bank decomposition: split a prototype low-pass FIR into polyphase components and combine their outputs with an FFT; channel outputs are decimated by the channel count. See [MathWorks' polyphase channelizer derivation](https://www.mathworks.com/help/dsp/ref/channelizer.html) and [GNU Radio's polyphase channelizer overview](https://wiki.gnuradio.org/index.php?title=Polyphase_Channelizer).
 
 ## Signal and receiver limitations
 
@@ -113,7 +131,7 @@ Use only signals you are legally permitted to receive and analyze. This project 
 
 ## Architecture
 
-- `src/dsp.js`: FFT and spectrum primitives.\n- `src/uase.js`: Universal Adaptive Signal Engine: spectral detection, cyclic autocorrelation, spectral-correlation slices, carrier/timing estimates, synchronization assessment and decoder selection.
+- `src/dsp.js`: FFT and spectrum primitives.\n- `src/uase.js`: Universal Adaptive Signal Engine: spectral detection, cyclic autocorrelation, spectral-correlation slices, carrier/timing estimates, synchronization assessment and decoder selection.\n- `src/channelizer.js`: bounded polyphase FFT channelizer, automatic channel mapping, NCO frequency correction, RRC matched filtering, Gardner timing recovery and per-channel UASE/decoder assessment.
 - `src/iq.js`: IQ parsing and validation.
 - `src/receiver.js`: adapter lifecycle and synthetic demonstration source.
 - `src/streaming.js`: deterministic synthetic block source and timer-free streaming session controller.

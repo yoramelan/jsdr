@@ -1,11 +1,12 @@
 import { spectrum } from "./dsp.js";
 import { StreamingIqSession } from "./streaming.js";
+import { BrowserAudioInputBridge, IqFileBlockSource, StreamingInputPipeline } from "./browser-input.js";
 import { parseIqBinary, parseIqText, readIqFile } from "./iq.js";
 import { PluginManager } from "./plugins.js";
 import { createSyntheticAdapter, ReceiverManager } from "./receiver.js";
 
 const $ = id => document.getElementById(id);
-const state = { iq: null, source: "NO SOURCE" };
+const state = { iq: null, source: "NO SOURCE" };\nlet importedIq = null;
 const plugins = new PluginManager();
 const receivers = new ReceiverManager();
 receivers.register(createSyntheticAdapter());
@@ -38,7 +39,7 @@ $("demo").addEventListener("click",async()=>{
 });
 $("file").addEventListener("change",async event=>{
   const file=event.target.files?.[0];if(!file)return;
-  try{const sampleRate=Number($("sampleRate").value);const iq=await readIqFile(file,{sampleRate,format:$("format").value});showIq(iq,"USER FILE");setStatus("FILE IMPORTED · LOCAL ANALYSIS");}
+  try{const sampleRate=Number($("sampleRate").value);const iq=await readIqFile(file,{sampleRate,format:$("format").value});showIq(iq,"USER FILE");importedIq=iq;setStatus("FILE IMPORTED · LOCAL ANALYSIS");}
   catch(error){setStatus(`IMPORT ERROR · ${error.message}`);}
 });
 $("runTests").addEventListener("click",async()=>{
@@ -57,58 +58,104 @@ $("runTests").addEventListener("click",async()=>{
 
 let streamSession = null;
 let streamTimer = null;
+let audioBridge = null;
+let fileSource = null;
+let activePipeline = null;
+let activeKind = "synthetic";
+let fileSampleRate = 0;
 function renderStreamMetrics(snapshot) {
-  $("streamState").textContent = snapshot.running ? "RUNNING · SYNTHETIC IQ" : "STOPPED";
+  $("streamState").textContent = snapshot.running ? `RUNNING · ${activeKind.toUpperCase()}` : "STOPPED";
   $("streamBuffer").textContent = `${snapshot.bufferedSamples} / ${snapshot.bufferCapacity} samples`;
-  $("streamAccepted").textContent = snapshot.totalAcceptedSamples.toLocaleString();
+  $("streamAccepted").textContent = snapshot.totalAcceptedSamples !== undefined ? snapshot.totalAcceptedSamples.toLocaleString() : snapshot.acceptedSamples.toLocaleString();
   $("streamFrames").textContent = snapshot.framesEmitted.toLocaleString();
-  $("streamBackpressure").textContent = snapshot.backpressureEvents.toLocaleString();
-  $("streamBlocks").textContent = snapshot.blocksGenerated.toLocaleString();
+  $("streamBackpressure").textContent = snapshot.backpressureEvents?.toLocaleString() ?? "0";
+  $("streamBlocks").textContent = (snapshot.blocksGenerated ?? snapshot.blocksReceived).toLocaleString();
+  $("streamKind").textContent = snapshot.mode === "audio-baseband" ? "REAL AUDIO · Q=0" : activeKind === "synthetic" ? "SYNTHETIC IQ" : "COMPLEX IQ";
 }
-function stopStreamTimer() {
-  if (streamTimer !== null) clearInterval(streamTimer);
-  streamTimer = null;
-}
-function stopStreaming() {
+function stopStreamTimer() { if (streamTimer !== null) clearInterval(streamTimer); streamTimer = null; }
+async function stopStreaming() {
   stopStreamTimer();
-  if (streamSession) renderStreamMetrics(streamSession.stop());
+  if (audioBridge) { const bridge = audioBridge; audioBridge = null; await bridge.stop(); }
+  if (streamSession) streamSession.stop();
+  if (activePipeline) activePipeline.stop();
+  if (activePipeline) renderStreamMetrics(activePipeline.snapshot());
+  else if (streamSession) renderStreamMetrics(streamSession.snapshot());
+}
+function drawFrames(frames, kind, sampleRate) {
+  const latest = frames.at(-1);
+  if (!latest) return;
+  draw(latest.spectrum);
+  $("streamPeak").textContent = $("peak").textContent;
+  $("sampleInfo").textContent = `${kind} · ${latest.startSample.toLocaleString()} frame start · ${sampleRate.toLocaleString()} samples/s`;
+  $("source").textContent = kind;
 }
 function resetStreaming() {
-  stopStreamTimer();
-  const rate = Number($("sampleRate").value);
-  if (!Number.isFinite(rate) || rate <= 0) { setStatus("STREAM ERROR · INVALID SAMPLE RATE"); return; }
-  try {
-    streamSession = new StreamingIqSession(rate, { fftSize: 1024, hopSize: 512, blockSize: 256, maxBufferedSamples: 2048, maxFramesPerPush: 4 });
-    renderStreamMetrics(streamSession.snapshot());
-    $("streamPeak").textContent = "Peak: —";
-    setStatus("STREAM RESET · SYNTHETIC SOURCE");
-  } catch (error) { setStatus(`STREAM ERROR · ${error.message}`); }
+  void stopStreaming();
+  streamSession = null; fileSource = null; activePipeline = null;
+  $("streamState").textContent = "STOPPED";
+  $("streamBuffer").textContent = "0 / 0 samples";
+  $("streamAccepted").textContent = $("streamFrames").textContent = $("streamBackpressure").textContent = $("streamBlocks").textContent = "0";
+  $("streamKind").textContent = "—";
+  $("streamPeak").textContent = "Peak: —";
+  setStatus("STREAM RESET");
 }
-function streamTick() {
+async function startSelectedStream() {
+  await stopStreaming();
+  const selected = $("inputSource").value;
   try {
-    const result = streamSession.step();
-    renderStreamMetrics(result);
-    const latest = result.frames.at(-1);
-    if (latest) {
-      draw(latest.spectrum);
-      $("streamPeak").textContent = $("peak").textContent;
-      $("sampleInfo").textContent = `Live synthetic IQ · ${result.totalAcceptedSamples.toLocaleString()} samples · ${streamSession.sampleRate.toLocaleString()} S/s`;
-      $("source").textContent = "SYNTHETIC STREAM";
+    activeKind = selected;
+    if (selected === "microphone") {
+      audioBridge = new BrowserAudioInputBridge();
+      const info = await audioBridge.start({
+        onFrames: (frames, metrics) => { renderStreamMetrics(metrics); drawFrames(frames, "LIVE AUDIO · NOT RF IQ", metrics.sampleRate); },
+        onError: error => setStatus(`AUDIO INPUT ERROR · ${error.message}`)
+      });
+      activePipeline = audioBridge.pipeline;
+      renderStreamMetrics(activePipeline.snapshot());
+      setStatus(`MICROPHONE ACTIVE · AUDIO BASEBAND · ${info.sampleRate} S/s`);
+      return;
     }
-  } catch (error) { stopStreaming(); setStatus(`STREAM ERROR · ${error.message}`); }
+    if (selected === "iq-file") {
+      if (!importedIq) throw new Error("Import a valid IQ file before selecting IQ-file streaming");
+      fileSource = new IqFileBlockSource(importedIq, { blockSize: 4096 });
+      activePipeline = new StreamingInputPipeline(importedIq.sampleRate, { mode: "complex-iq", fftSize: 1024, hopSize: 512, maxBufferedSamples: 8192, maxFramesPerPush: 16 });
+      activePipeline.start();
+      fileSampleRate = importedIq.sampleRate;
+      streamTimer = setInterval(() => {
+        try {
+          const block = fileSource.nextBlock();
+          if (!block) { void stopStreaming(); setStatus("IQ FILE STREAM COMPLETE"); return; }
+          const result = activePipeline.push(block.i, block.q);
+          renderStreamMetrics(result);
+          drawFrames(result.frames, "USER IQ FILE", fileSampleRate);
+          if (fileSource.done) { void stopStreaming(); setStatus("IQ FILE STREAM COMPLETE"); }
+        } catch (error) { void stopStreaming(); setStatus(`IQ STREAM ERROR · ${error.message}`); }
+      }, 20);
+      renderStreamMetrics(activePipeline.snapshot());
+      setStatus("IQ FILE STREAM RUNNING");
+      return;
+    }
+    const rate = Number($("sampleRate").value);
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error("Sample rate must be positive");
+    streamSession = new StreamingIqSession(rate, { fftSize: 1024, hopSize: 512, blockSize: 256, maxBufferedSamples: 2048, maxFramesPerPush: 4 });
+    streamSession.start();
+    streamTimer = setInterval(() => {
+      try {
+        const result = streamSession.step();
+        renderStreamMetrics(result);
+        drawFrames(result.frames, "SYNTHETIC IQ STREAM", rate);
+      } catch (error) { void stopStreaming(); setStatus(`STREAM ERROR · ${error.message}`); }
+    }, 50);
+    renderStreamMetrics(streamSession.snapshot());
+    setStatus("SYNTHETIC IQ STREAM RUNNING");
+  } catch (error) {
+    await stopStreaming();
+    setStatus(`INPUT ERROR · ${error.message}`);
+  }
 }
-$("streamStart").addEventListener("click", () => {
-  if (!streamSession) resetStreaming();
-  if (!streamSession) return;
-  streamSession.start();
-  renderStreamMetrics(streamSession.snapshot());
-  if (streamTimer === null) streamTimer = setInterval(streamTick, 50);
-  setStatus("STREAM RUNNING · SYNTHETIC IQ ONLY");
-});
-$("streamStop").addEventListener("click", () => {
-  stopStreaming();
-  setStatus("STREAM STOPPED");
-});
+$("streamStart").addEventListener("click", () => { void startSelectedStream(); });
+$("streamStop").addEventListener("click", () => { void stopStreaming(); setStatus("INPUT STOPPED"); });
 $("streamReset").addEventListener("click", resetStreaming);
-window.addEventListener("pagehide", stopStreamTimer);
+$("inputSource").addEventListener("change", resetStreaming);
+window.addEventListener("pagehide", () => { stopStreamTimer(); if (audioBridge) void audioBridge.stop(); });
 resetStreaming();

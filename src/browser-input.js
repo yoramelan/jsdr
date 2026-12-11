@@ -106,7 +106,8 @@ export class BrowserAudioInputBridge {
     this.pipeline = null;
     this.onFrames = null;
     this.onError = null;
-    this._starting = false;\n    this._generation = 0;
+    this._starting = false;
+    this._generation = 0;
   }
 
   get running() { return Boolean(this.pipeline?.running && this.stream); }
@@ -116,12 +117,18 @@ export class BrowserAudioInputBridge {
     if (!this.mediaDevices?.getUserMedia) throw new Error("Microphone capture is unavailable in this browser or context");
     if (typeof this.AudioContextClass !== "function") throw new Error("Web Audio API is unavailable");
     this._starting = true;
+    const generation = ++this._generation;
     this.onFrames = typeof onFrames === "function" ? onFrames : () => {};
     this.onError = typeof onError === "function" ? onError : () => {};
     try {
       this.stream = await this.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false
       });
+      if (generation !== this._generation) {
+        for (const track of this.stream.getTracks()) track.stop();
+        this.stream = null;
+        throw new Error("Audio input start was cancelled");
+      }
       this.context = new this.AudioContextClass();
       if (this.context.state === "suspended") await this.context.resume();
       this.source = this.context.createMediaStreamSource(this.stream);
@@ -155,6 +162,7 @@ export class BrowserAudioInputBridge {
   }
 
   async stop() {
+    this._generation++;
     if (this.pipeline) this.pipeline.stop();
     if (this.processorNode) {
       this.processorNode.onaudioprocess = null;

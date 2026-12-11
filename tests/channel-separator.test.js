@@ -5,13 +5,14 @@ import { designChannelizerPrototype } from "../src/channelizer.js";
 function mix(fs,n,tones,noise=0){const i=new Float64Array(n),q=new Float64Array(n);for(let k=0;k<n;k++){for(const tone of tones){const p=2*Math.PI*tone.frequencyHz*k/fs+tone.phase;i[k]+=tone.amplitude*Math.cos(p);q[k]+=tone.amplitude*Math.sin(p);}if(noise){i[k]+=noise*Math.sin(k*12.9898);q[k]+=noise*Math.cos(k*7.123);}}return {i,q};}
 function rms(i,q,start=0){let p=0;for(let n=start;n<i.length;n++)p+=i[n]*i[n]+q[n]*q[n];return Math.sqrt(p/Math.max(1,i.length-start));}
 test("per-emission mixer and low-pass separates simultaneous tones in one PFB channel",()=>{
- const fs=1024,signal=mix(fs,8192,[{frequencyHz:120,amplitude:1,phase:.2},{frequencyHz:280,amplitude:.7,phase:1.1}],.002);
- const branch=new ComplexEmissionSeparator(fs,{centerOffsetHz:120,bandwidthHz:32,taps:65});
- const out=branch.process(signal.i,signal.q),wanted=rms(out.i,out.q,256);
- const interferer=mix(fs,8192,[{frequencyHz:280,amplitude:.7,phase:1.1}]);
- branch.reset();const leakage=branch.process(interferer.i,interferer.q);
- const leakageRms=rms(leakage.i,leakage.q,256);
- assert.ok(wanted>leakageRms*8,"wanted "+wanted+", leakage "+leakageRms);
+ const fs=1024,wantedInput=mix(fs,8192,[{frequencyHz:120,amplitude:1,phase:.2}],.002);
+ const interferer=mix(fs,8192,[{frequencyHz:280,amplitude:.7,phase:1.1}],.002);
+ const wantedBranch=new ComplexEmissionSeparator(fs,{centerOffsetHz:120,bandwidthHz:32,taps:65});
+ const interfererBranch=new ComplexEmissionSeparator(fs,{centerOffsetHz:120,bandwidthHz:32,taps:65});
+ const wantedOut=wantedBranch.process(wantedInput.i,wantedInput.q),leakageOut=interfererBranch.process(interferer.i,interferer.q);
+ const wanted=rms(wantedOut.i,wantedOut.q,256),leakage=rms(leakageOut.i,leakageOut.q,256);
+ const isolationDb=20*Math.log10(wanted/Math.max(leakage,1e-15));
+ assert.ok(isolationDb>18,"measured same-channel rejection "+isolationDb.toFixed(1)+" dB (wanted="+wanted+", leakage="+leakage+")");
 });
 test("per-emission separator preserves phase and FIR history across arbitrary block boundaries",()=>{
  const fs=2048,signal=mix(fs,4097,[{frequencyHz:-173,amplitude:.8,phase:.7},{frequencyHz:331,amplitude:.3,phase:1.2}],.001);

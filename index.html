@@ -13,7 +13,7 @@
     <section class="intro"><h2>IQ analysis foundation</h2><p>Import complex samples or generate a clearly labelled synthetic test signal. Inspect its spectrum and run deterministic diagnostics.</p></section>
     <section class="panel controls">
       <div><label for="sampleRate">Sample rate (samples/s)</label><input id="sampleRate" type="number" min="1" value="48000"></div>
-      <div><label for="format">Binary format</label><select id="format"><option value="float32le">Float32 little-endian</option><option value="int16le">Int16 little-endian</option></select></div>
+      <div><label for="format">Binary format</label><select id="format"><option value="float32le">Float32 little-endian</option><option value="int16le">Int16 little-endian</option><option value="uint8">UInt8 offset-binary</option></select></div>
       <div class="actions"><button id="demo">Generate demo IQ</button><label class="file-button" for="file">Import IQ file</label><input id="file" type="file" accept=".csv,.txt,.iq,.bin,.dat"></div>
     </section>
     <section class="panel"><div class="section-head"><div><h2>Spectrum</h2><p id="sampleInfo">No samples loaded.</p></div><span class="pill" id="source">NO SOURCE</span></div><canvas id="spectrum" width="1000" height="320" aria-label="IQ power spectrum"></canvas><div class="legend"><span>Power (dB, normalized)</span><span id="peak">Peak: —</span></div></section>

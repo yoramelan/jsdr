@@ -138,6 +138,7 @@ export function assessSynchronization(input,{symbolRate=null}={}){
 /** Full UASE analysis: detect first, characterize, classify conservatively, then suggest a decoder. */
 export function analyzeSignal(input,{registry=null,fftSize=1024,hopSize=Math.floor(fftSize/2),thresholdDb=8,minSnrDb=6,classificationThreshold=.65,alphaHzCandidates=null}={}){
   const s=input?.schema==="aurora.signal/1.0"?input:createSignal(input);
+  if(!powerOf2(fftSize)||fftSize<64)throw new RangeError("UASE fftSize must be a power of two of at least 64");
   if(s.i.length<fftSize)return signalResult("insufficient-data",{reason:`Need at least ${fftSize} samples for configured analysis`,sampleCount:s.i.length});
   const detection=detectSignals(s,{fftSize,hopSize,thresholdDb,minSnrDb});
   const carrier=estimateCarrier(s),timing=estimateSymbolRate(s);
@@ -145,7 +146,12 @@ export function analyzeSignal(input,{registry=null,fftSize=1024,hopSize=Math.flo
   const cyclic=cyclicAlphas.map(alphaHz=>cyclicAutocorrelation(s,{alphaHz,lagSamples:1,component:"power"}));
   const rawModulation=recognizeModulation(s,{minimumConfidence:classificationThreshold});
   const modulation=detection.signals.length?rawModulation:{...rawModulation,modulation:"unknown",confidence:0,reason:"No emission passed signal-detection thresholds; modulation is not asserted"};
-  const selected=modulation.modulation!=="unknown"&&detection.signals.length?registry?.discover({modulation:modulation.modulation})??[]:[];
-  const decoder=selected.length?{state:"candidate",id:selected[0].id,version:selected[0].version,modulation:modulation.modulation,confidence:modulation.confidence}: {state:"unsupported",reason:!detection.signals.length?"No emission met the detection threshold":`No sufficiently confident installed decoder for ${modulation.modulation}`};
-  return Object.freeze({state:"ready",sampleCount:s.i.length,detection:{noiseFloorDb:detection.noiseFloorDb,signalCount:detection.signals.length,signals:detection.signals},carrier,timing,cyclic,modulation,decoder,synchronization:assessSynchronization(s)});
+  const singleEmission=detection.signals.length===1;
+  const selected=singleEmission&&modulation.modulation!=="unknown"&&modulation.confidence>=classificationThreshold?registry?.discover({modulation:modulation.modulation})??[]:[];
+  const decoder=selected.length?{state:"candidate",id:selected[0].id,version:selected[0].version,modulation:modulation.modulation,confidence:modulation.confidence}: {state:"unsupported",reason":""};
+  const reason=!detection.signals.length?"No emission met the detection threshold":detection.signals.length>1?"Multiple emissions overlap in the capture; isolate one channel before decoding":modulation.confidence<classificationThreshold?"Modulation confidence is below the decoder-selection threshold":`No installed decoder supports ${modulation.modulation}`;
+  if(!selected.length)decoder.reason=reason;
+  const sync=assessSynchronization(s);
+  const synchronization=detection.signals.length===1?sync:{...sync,carrierLocked:false,timingLocked:false,notes:[...sync.notes,"Synchronization is not asserted for noise-only or multi-emission captures."]};
+  return Object.freeze({state:"ready",sampleCount:s.i.length,detection:{noiseFloorDb:detection.noiseFloorDb,signalCount:detection.signals.length,signals:detection.signals},carrier,timing,cyclic,modulation,decoder,synchronization});
 }

@@ -85,10 +85,11 @@ $("channelizeSignal").addEventListener("click", () => {
     $("channelizerOutput").textContent=result.channels.map(ch=>{
       const decoder=ch.decoder.state==="candidate"?`candidate ${ch.decoder.id} (${(ch.decoder.confidence*100).toFixed(0)}%)`:ch.decoder.reason;
       return `CH ${ch.channelIndex} · center ${(ch.centerOffsetHz/1000).toFixed(3)} kHz · residual/correction ${ch.frequencyCorrectionHz.toFixed(2)} Hz · ${ch.outputSampleRate.toFixed(1)} S/s · ${ch.sampleCount} samples · carrier coherence ${ch.carrierCoherence.toFixed(3)} · modulation ${ch.modulation.modulation} (${(ch.modulation.confidence*100).toFixed(0)}%) · decoder ${decoder}`;
-    }).join("\\n")+ "\\n\\nChannel separation and decoder selection are not proof of recovered protocol data.";
+    }).join("\n")+ "\n\nChannel separation and decoder selection are not proof of recovered protocol data.";
   } catch(error) { $("channelizerOutput").textContent=`CHANNELIZER ERROR · ${error.message}`; }
 });
-\n$("runTests").addEventListener("click",async()=>{
+
+$("runTests").addEventListener("click",async()=>{
   const results=[];
   const check=async(name,fn)=>{try{await fn();results.push({name,ok:true});}catch(error){results.push({name,ok:false,error:error.message});}};
   await check("FFT rejects non-power-of-two input",()=>{let threw=false;try{spectrum({i:new Float64Array(3),q:new Float64Array(3)},48000);}catch{threw=true;}if(!threw)throw Error("Expected validation error");});
@@ -133,7 +134,11 @@ async function stopStreaming() {
   else if (streamSession) renderStreamMetrics(streamSession.snapshot());
   activePipeline = null;
 }
-function feedLiveChannelizer(i,q,sampleRate) {\n  if(!liveChannelizer||liveChannelizer.sampleRate!==sampleRate){liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});liveChannelizedSamples=0;}\n  let offset=0;while(offset<i.length){const result=liveChannelizer.push(i.subarray(offset),q.subarray(offset));offset+=result.acceptedSamples;liveChannelizedSamples+=result.channels.reduce((sum,ch)=>sum+ch.i.length,0);if(!result.acceptedSamples)throw new Error("Live channelizer backpressure made no progress");}\n}\nfunction drawFrames(frames, kind, sampleRate) {
+function feedLiveChannelizer(i,q,sampleRate) {
+  if(!liveChannelizer||liveChannelizer.sampleRate!==sampleRate){liveChannelizer=new PolyphaseChannelizer(sampleRate,{numChannels:8,tapsPerPhase:12,maxFramesPerPush:128});liveChannelizedSamples=0;}
+  let offset=0;while(offset<i.length){const result=liveChannelizer.push(i.subarray(offset),q.subarray(offset));offset+=result.acceptedSamples;liveChannelizedSamples+=result.channels.reduce((sum,ch)=>sum+ch.i.length,0);if(!result.acceptedSamples)throw new Error("Live channelizer backpressure made no progress");}
+}
+function drawFrames(frames, kind, sampleRate) {
   const latest = frames.at(-1);
   if (!latest) return;
   draw(latest.spectrum);
@@ -181,7 +186,8 @@ async function startSelectedStream() {
         try {
           const block = fileSource.nextBlock();
           if (!block) { void stopStreaming(); setStatus("IQ FILE STREAM COMPLETE"); return; }
-          feedLiveChannelizer(block.i,block.q,fileSampleRate);\n          const result = activePipeline.push(block.i, block.q);
+          feedLiveChannelizer(block.i,block.q,fileSampleRate);
+          const result = activePipeline.push(block.i, block.q);
           renderStreamMetrics(result);
           drawFrames(result.frames, "USER IQ FILE", fileSampleRate);
           if (fileSource.done) { void stopStreaming(); setStatus("IQ FILE STREAM COMPLETE"); }
